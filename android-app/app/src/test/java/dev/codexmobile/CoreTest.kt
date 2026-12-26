@@ -129,7 +129,7 @@ class CoreTest {
                 JSONObject().put("tool_calls", JSONArray().put(JSONObject().put("index", 0).put("id", id).put("function",
                     JSONObject().put("name", name).put("arguments", args.toString())))))))
         }
-        val text = JSONObject("""{"choices":[{"index":0,"delta":{"content":"Tapos na"},"finish_reason":"stop"}]}""")
+        val text = JSONObject("""{"choices":[{"index":0,"delta":{"content":"Done"},"finish_reason":"stop"}]}""")
         val script = listOf(
             tool("1", "find_file", JSONObject().put("query", "atxt")),
             tool("2", "apply_patch", JSONObject().put("patch", patch)),
@@ -139,7 +139,7 @@ class CoreTest {
         Settings.baseUrl = "http://127.0.0.1:${server.port}/v1"
         write("a.txt", "old\n")
         val approvals = mutableListOf<String>()
-        val history = mutableListOf(message("user", "palitan ang a.txt"))
+        val history = mutableListOf(message("user", "change a.txt"))
         Agent.run(history, Backend.API, Mode.AGENT, null, null, workspace, Cancel(), object : Agent.Listener {
             override fun onThink(text: String) {}
             override fun onText(text: String) {}
@@ -152,7 +152,7 @@ class CoreTest {
         })
         assertEquals(listOf(patch, patch), approvals)
         assertEquals("new\n", workspace.resolve("a.txt").readText())
-        assertEquals("Tapos na", history.last().getString("content"))
+        assertEquals("Done", history.last().getString("content"))
         assertEquals("a.txt", history[2].getString("content").trim())
         assertTrue(history[4].getString("content").contains("declined"))
         assertEquals(listOf("system", "user", "assistant", "tool", "assistant", "tool", "assistant", "tool"),
@@ -167,7 +167,7 @@ class CoreTest {
         App.pool.execute { Thread.sleep(500); cancel.cancel() }
         val begin = System.currentTimeMillis()
         val error = assertThrows(AiException::class.java) { Ai.chat(Backend.API, JSONArray().put(message("user", "x")), null, cancel) }
-        assertEquals("Itinigil.", error.message)
+        assertEquals("Stopped.", error.message)
         assertTrue(System.currentTimeMillis() - begin < 5000)
     }
 

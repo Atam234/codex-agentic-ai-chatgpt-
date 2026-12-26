@@ -7,7 +7,7 @@ class Skill(val id: String, val source: String, val name: String, val descriptio
     fun body(): String = App.asset("skills/$id/SKILL.md").substringAfter("---").substringAfter("---").trim()
 
     fun read(path: String): String {
-        if (path !in files) throw IOException("Walang ganitong file sa skill. Mayroon: ${files.take(60).joinToString(", ")}")
+        if (path !in files) throw IOException("No such file in this skill. Available: ${files.take(60).joinToString(", ")}")
         return App.asset("skills/$id/$path").take(30_000)
     }
 }

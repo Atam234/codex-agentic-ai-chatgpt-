@@ -1,24 +1,24 @@
 # Codex Mobile
 
-Android app na nagpapatakbo ng AI chat, coding agent at security review, gamit ang **Local AI** (nasa telepono, offline) o ang **OpenAI API**. Ginawa para sa Vivo Y12s: Android 11, Helio P35 (Cortex-A53), 3 GB RAM, 720×1600. Gumagana mula Android 9.
+Android app for AI chat, a coding agent and security review, using **Local AI** (on the phone, offline) or the **OpenAI API**. Made for the Vivo Y12s: Android 11, Helio P35 (Cortex-A53), 3 GB RAM, 720×1600. Works from Android 9.
 
-## Paano gamitin
+## How to use
 
-1. I-install ang `app-arm64-v8a-release.apk` (payagan ang "Install unknown apps").
-2. **Local AI:** tab na *Modelo* → i-download ang Qwen2.5 0.5B → i-tap → *Paandarin*.
-3. **API:** tab na *Settings* → ilagay ang API key → *I-save*. Sa *Chat*, i-tap ang unang button para lumipat.
+1. Install `app-arm64-v8a-release.apk` and allow "Install unknown apps".
+2. **Local AI:** *Models* tab → download Qwen2.5 0.5B → tap it → *Start*.
+3. **API:** *Setup* tab → enter the API key → *Save settings*. In *Chat*, tap *API*.
 
 | Feature | Local AI | API |
 | --- | --- | --- |
-| Chat, compact, skills | oo | oo |
-| Agent (basa at gawa ng files) | oo, limitado | oo, kasama ang `apply_patch` at shell |
-| Code review, adversarial review, security scan, threat model | oo, isang maliit na file | oo, buong workspace |
-| OpenAI CLI | oo | oo |
-| Pagbasa ng text nang malakas | boses ng telepono | OpenAI voice |
-| Voice input | speech recognition ng telepono | transcription |
-| Paggawa ng larawan | hindi | oo |
+| Chat, compact, skills | yes | yes |
+| Agent (reads and writes files) | yes, limited | yes, with `apply_patch` and shell |
+| Code review, adversarial review, security scan, threat model | yes, one small file | yes, whole workspace |
+| OpenAI CLI | yes | yes |
+| Read text aloud | phone voice | OpenAI voice |
+| Voice input | phone speech recognition | transcription |
+| Create images | no | yes |
 
-Bawat pagbabago ng file at bawat shell command ng Agent ay hihingi muna ng pahintulot.
+The Agent asks before every file change and shell command. The look has three palettes (Amber, Ice, Moss), chosen in *Setup*.
 
 ## What comes from which repository
 

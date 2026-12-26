@@ -9,19 +9,19 @@ enum class Mode { CHAT, AGENT }
 /** A ready-made job whose instructions come from the repositories. */
 enum class Task(val title: String, val note: String, val prompts: List<String>, val short: String) {
     REVIEW(
-        "Code review", "Humanap ng bug sa code (Codex review rubric)", listOf("review.md"),
+        "Code review", "Find bugs with the Codex review rubric.", listOf("review.md"),
         "You are a code reviewer. List only real bugs, each with file, line, why it fails, and the fix.",
     ),
     ADVERSARIAL(
-        "Adversarial review", "Mahigpit na pagsubok sa code (Codex plugin)", listOf("adversarial.md"),
+        "Adversarial review", "Challenge the code with the Codex plugin's skeptical reviewer.", listOf("adversarial.md"),
         "You are a skeptical reviewer. Find the strongest reasons this code should not ship: data loss, auth, races, bad input. Cite file and line.",
     ),
     SECURITY(
-        "Security scan", "Humanap ng kahinaan sa seguridad (Codex Security)", listOf("security.md", "severity.md", "guidance.md"),
+        "Security scan", "Find exploitable weaknesses with Codex Security.", listOf("security.md", "severity.md", "guidance.md"),
         "You are a security auditor. Report only exploitable vulnerabilities: file, line, attack, severity, fix.",
     ),
     THREAT(
-        "Threat model", "Sino ang puwedeng umatake at saan (Codex Security)", listOf("threat.md"),
+        "Threat model", "Map attackers and entry points with Codex Security.", listOf("threat.md"),
         "Write a short threat model: assets, entry points, attackers, main threats, mitigations.",
     ),
 }
@@ -71,7 +71,7 @@ object Agent {
 
     fun systemPrompt(backend: Backend, mode: Mode, task: Task?, skill: Skill?): String {
         val out = StringBuilder()
-        val language = "Reply in the language the user writes in (often Filipino/Tagalog or Taglish)."
+        val language = "Reply in the language the user writes in."
         if (backend == Backend.LOCAL) {
             out.append(task?.short ?: "You are Codex Mobile, a helpful assistant on an Android phone. Be brief.").append(' ').append(language)
             if (mode == Mode.AGENT && task == null) out.append(" Use the tools to look at and change files in the workspace.")
@@ -161,9 +161,9 @@ object Agent {
                 history += answer
                 listener.onMessage(answer)
             }
-            if (cancel.cancelled) throw AiException("Itinigil.")
+            if (cancel.cancelled) throw AiException("Stopped.")
         }
-        throw AiException("Umabot sa limitasyon ng hakbang. Sabihin ang \"ituloy\" para magpatuloy.")
+        throw AiException("Step limit reached. Say \"continue\" to go on.")
     }
 
     private fun execute(
@@ -182,20 +182,21 @@ object Agent {
             call.name == "write_file" -> {
                 val file = workspace.resolve(path)
                 val content = args.getString("content")
-                val what = if (file.exists()) "Palitan ang buong file" else "Gumawa ng file"
+                val what = if (file.exists()) "Replace whole file" else "Create file"
                 if (!listener.approve("$what: $path", content)) DENIED else {
                     file.parentFile?.mkdirs()
                     file.writeText(content)
+                    Ops.log("FILE WRITTEN", path)
                     "Wrote ${content.length} characters to $path"
                 }
             }
             call.name == "apply_patch" -> {
                 val patch = args.getString("patch")
-                if (!listener.approve("Baguhin ang mga file", patch)) DENIED else applyPatch(patch, workspace, cancel)
+                if (!listener.approve("Edit files", patch)) DENIED else applyPatch(patch, workspace, cancel)
             }
             call.name == "run_command" -> {
                 val command = args.getString("command")
-                if (!listener.approve("Patakbuhin ang command", command)) DENIED else shell(command, workspace, cancel)
+                if (!listener.approve("Run command", command)) DENIED else shell(command, workspace, cancel)
             }
             else -> "Error: unknown tool ${call.name}"
         }
@@ -207,13 +208,14 @@ object Agent {
 
     fun findFile(query: String, workspace: Workspace, cancel: Cancel): String =
         Native.run(Native.builder(listOf(Native.CODEX_TOOLS, "search", "--limit", "40", "--", query), workspace.root), cancel = cancel)
-            .output.ifBlank { "(walang nahanap)" }
+            .output.ifBlank { "(nothing found)" }
 
     fun applyPatch(patch: String, workspace: Workspace, cancel: Cancel): String {
         val result = Native.run(
             Native.builder(listOf(Native.CODEX_TOOLS, "apply_patch"), workspace.root, mapOf("CODEX_TOOLS_ROOT" to workspace.root.path)),
             patch, cancel,
         )
+        if (result.code == 0) Ops.log("PATCH APPLIED", result.output.lines().drop(1).joinToString(" ").trim())
         return if (result.code == 0) result.output else "Error: ${result.output}"
     }
 

@@ -34,13 +34,21 @@ object Engine {
     private fun set(newState: State, message: String = "") {
         error = message
         state = newState
+        val name = model?.name ?: ""
+        when (newState) {
+            State.STARTING -> Ops.log("ENGINE STARTING", name)
+            State.READY -> Ops.log("ENGINE READY", name)
+            State.FAILED -> Ops.log("ENGINE FAILED", message)
+            State.STOPPED -> Ops.log("ENGINE STOPPED", name)
+        }
         App.ui.post { onChange() }
     }
 
-    fun totalRam(): Long {
+    /** Free and total bytes of RAM. */
+    fun ram(): Pair<Long, Long> {
         val info = ActivityManager.MemoryInfo()
         App.app.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
-        return info.totalMem
+        return info.availMem to info.totalMem
     }
 
     @Synchronized
@@ -65,7 +73,7 @@ object Engine {
             Native.builder(args, App.app.filesDir, mapOf("LLAMA_API_KEY" to key)).redirectErrorStream(true).start()
         } catch (e: Exception) {
             KeepAliveService.release("engine")
-            set(State.FAILED, e.message ?: "Hindi mapaandar")
+            set(State.FAILED, e.message ?: "Could not start")
             return
         }
         process = started
@@ -89,8 +97,8 @@ object Engine {
             if (process !== p) return // stopped or replaced on purpose
             process = null
             KeepAliveService.release("engine")
-            val hint = if (code == 137) "Kinapos sa RAM. Pumili ng mas maliit na modelo o babaan ang context." else
-                logText().lines().lastOrNull { it.contains("error", true) } ?: "Huminto ang engine (code $code)."
+            val hint = if (code == 137) "Out of memory. Pick a smaller model or lower the context size." else
+                logText().lines().lastOrNull { it.contains("error", true) } ?: "The engine stopped (code $code)."
             set(State.FAILED, hint)
         }
     }

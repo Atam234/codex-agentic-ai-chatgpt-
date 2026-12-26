@@ -2,7 +2,6 @@ package dev.codexmobile
 
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.graphics.Typeface
 import android.media.MediaPlayer
 import android.view.View
 import android.widget.ImageView
@@ -11,48 +10,85 @@ import android.widget.ScrollView
 import java.io.File
 import java.io.IOException
 
-private fun MainActivity.page(title: String, build: LinearLayout.() -> Unit): ScrollView {
-    val body = column(16)
-    body.add(label(title, 22f, bold = true))
+private fun MainActivity.page(kicker: String, title: String, build: LinearLayout.() -> Unit): ScrollView {
+    val body = column(12)
+    body.add(label(kicker.uppercase(), 11f, tone.muted), top = 4)
+    body.add(headline(title), top = 2)
     body.build()
     return ScrollView(this).apply { addView(body) }
 }
 
-private fun MainActivity.card(title: String, note: String, onClick: () -> Unit) = column(14).apply {
-    background = box(R.color.surface, 12, true)
-    add(label(title, 16f, bold = true))
-    add(label(note, 14f, R.color.muted), top = 2)
-    isFocusable = true
-    setOnClickListener { onClick() }
-}
-
-private fun MainActivity.heading(text: String) = label(text, 15f, R.color.muted, true)
-
 class TasksScreen(main: MainActivity) : Screen(main) {
-    override val view = main.page("Mga gawain") {
-        val where = if (Settings.backend == Backend.LOCAL) "Local AI" else "API"
-        add(main.heading("Suriin ang files sa workspace ($where)"), top = 18)
-        Task.values().forEach { task -> add(main.card(task.title, task.note) { start(task) }, top = 8) }
-        add(main.heading("Gumawa"), top = 22)
-        add(main.card("Larawan", "Gumawa ng larawan mula sa salita (API)") { main.show(ImageScreen(main)) }, top = 8)
-        add(main.card("Boses", "Gawing audio ang text (API o boses ng telepono)") { main.show(SpeechScreen(main)) }, top = 8)
-        add(main.heading("Iba pa"), top = 22)
-        add(main.card("Skills", "${Skills.all.size} skills mula sa mga repo") { main.show(SkillsScreen(main)) }, top = 8)
-        add(main.card("OpenAI CLI", "Buong command line ng OpenAI, para sa API at Local AI") { main.show(CliScreen(main)) }, top = 8)
+    private class Slot(val icon: Int, val title: String, val note: String, val needs: Backend?, val run: () -> Unit)
+
+    private val slots = listOf(R.drawable.ic_review, R.drawable.ic_adversarial, R.drawable.ic_security, R.drawable.ic_threat)
+        .zip(Task.values()) { icon, task -> Slot(icon, task.title, task.note, Settings.backend) { start(task) } } + listOf(
+        Slot(R.drawable.ic_image, "Image", "Create a picture from a description. Uses the API.", Backend.API) { main.show(ImageScreen(main)) },
+        Slot(R.drawable.ic_speech, "Speech", "Turn text into audio with the phone or the API.", null) { main.show(SpeechScreen(main)) },
+        Slot(R.drawable.ic_skills, "Skills", "Browse ${Skills.all.size} instruction sets for the AI.", null) { main.show(SkillsScreen(main)) },
+        Slot(R.drawable.ic_cli, "OpenAI CLI", "Run the full OpenAI command line against either AI.", null) { main.show(CliScreen(main)) },
+    )
+    private var selected = 0
+    private val body = main.column()
+    override val view = main.page("Workspace / ${if (Settings.backend == Backend.LOCAL) "Local AI" else "API"}", "Pick a task.") { add(body, top = 14) }
+
+    init { draw() }
+
+    override fun engineChanged() = draw()
+
+    private fun draw() {
+        body.removeAllViews()
+        val open = slots.count { it.needs == null || Ai.problem(it.needs) == null }
+        body.add(main.panel("Task manifest", "$open / ${slots.size} ready") {
+            slots.chunked(4).forEachIndexed { r, line ->
+                val row = main.row()
+                line.forEachIndexed { c, slot ->
+                    val index = r * 4 + c
+                    val on = index == selected
+                    val locked = slot.needs != null && Ai.problem(slot.needs) != null
+                    row.add(main.column().apply {
+                        gravity = android.view.Gravity.CENTER
+                        add(main.icon(slot.icon, if (locked) tone.muted else tone.text), width = main.dp(28), height = main.dp(28))
+                        if (locked) add(main.icon(R.drawable.ic_lock, tone.muted), top = 4, width = main.dp(12), height = main.dp(12))
+                        contentDescription = slot.title + if (locked) ", locked" else ""
+                        isSelected = on
+                        pressable(main.frame(Frame.SLOT, if (on) tone.accent else tone.line, tone.slot, if (on) tone.accent else 0)) { selected = index; draw() }
+                    }, width = 0, height = main.dp(72), weight = 1f, start = if (c == 0) 0 else 8)
+                }
+                add(row, top = if (r == 0) 12 else 8)
+            }
+            val slot = slots[selected]
+            val problem = slot.needs?.let(Ai::problem)
+            val detail = main.row()
+            detail.add(main.icon(slot.icon), width = main.dp(28), height = main.dp(28))
+            detail.add(main.column().apply {
+                add(main.label(slot.title, 15f))
+                add(main.label(slot.note, 12f, tone.muted), top = 2)
+            }, width = 0, weight = 1f, start = 12)
+            add(detail, top = 16)
+            if (problem != null) add(main.label(problem, 12f, tone.accent), top = 10)
+            add(main.button(if (problem == null) "Open task" else "Unlock", true) {
+                when {
+                    problem == null -> slot.run()
+                    slot.needs == Backend.API -> main.open(4)
+                    else -> main.open(3)
+                }
+            }, top = 14)
+        })
+        body.add(operationsLog(main), top = 12)
     }
 
     private fun start(task: Task) {
-        Ai.problem(Settings.backend)?.let { return main.toast(it) }
-        if (ChatSession.running) return main.toast("Itigil muna ang tumatakbong sagot.")
+        if (ChatSession.running) return main.toast("Stop the running reply first.")
         val workspace = Workspace(App.workspace)
         main.background({ workspace.textFiles().map(workspace::relative).sorted() }) { files ->
             if (files.isEmpty()) {
-                main.toast("Walang file sa workspace. Mag-import muna sa tab na Files.")
+                main.toast("The workspace is empty. Import files in the Files tab first.")
                 return@background
             }
-            main.choose(task.title, listOf("Lahat ng files (${files.size})") + files.take(500)) { pick ->
+            main.choose(task.title, listOf("All files (${files.size})") + files.take(500)) { pick ->
                 val path = if (pick == 0) "" else files[pick - 1]
-                val target = path.ifEmpty { "lahat ng files sa workspace" }
+                val target = path.ifEmpty { "all files in the workspace" }
                 main.background({
                     val request = "${task.title}: $target"
                     // The local model gets the text directly; small models are poor at exploring with tools.
@@ -67,13 +103,27 @@ class TasksScreen(main: MainActivity) : Screen(main) {
     }
 }
 
+private fun operationsLog(main: MainActivity) = main.panel("Operations log", "this session") {
+    val entries = Ops.recent(6)
+    if (entries.isEmpty()) add(main.label("Nothing has run yet.", 12f, tone.muted), top = 10)
+    entries.forEachIndexed { i, entry ->
+        val line = main.row().apply { gravity = android.view.Gravity.TOP; setPadding(0, main.dp(9), 0, main.dp(9)) }
+        line.add(main.label(entry.time, 11f, tone.muted), width = WRAP)
+        line.add(main.column().apply {
+            add(main.label(entry.tag, 11f, tone.accent))
+            if (entry.text.isNotBlank()) add(main.label(entry.text.take(120), 11f), top = 1)
+        }, width = 0, weight = 1f, start = 12)
+        addEntry(line, i == 0)
+    }
+}
+
 class SkillsScreen(main: MainActivity) : Screen(main) {
     private val list = main.column()
-    private val search = main.input("Maghanap ng skill")
-    override val view = main.page("Skills") {
-        add(main.label("Ang napiling skill ay idinadagdag sa instructions ng AI. Ang iba ay nangangailangan ng serbisyo sa computer at bilang gabay lang dito.", 14f, R.color.muted), top = 6)
+    private val search = main.input("Search skills")
+    override val view = main.page("Tasks / Skills", "Add a skill.") {
+        add(main.label("A skill is added to the AI's instructions. Some need desktop tools and only serve as a guide here.", 12f, tone.muted), top = 6)
         add(search, top = 12)
-        add(list, top = 4)
+        add(list, top = 12)
     }
 
     init {
@@ -88,34 +138,38 @@ class SkillsScreen(main: MainActivity) : Screen(main) {
     private fun draw() {
         list.removeAllViews()
         val query = search.text.toString().trim()
-        Skills.all.filter { it.name.contains(query, true) || it.description.contains(query, true) }.forEach { skill ->
-            list.add(main.card(skill.name, skill.description.take(160)) {
-                main.choose(skill.name, listOf("Gamitin sa chat", "Basahin ang skill")) {
-                    if (it == 0) { ChatSession.skill = skill; main.open(0) }
-                    else main.show(TextScreen(main, skill.name, skill.body()) { main.show(SkillsScreen(main)) })
-                }
-            }, top = 8)
-        }
+        val found = Skills.all.filter { it.name.contains(query, true) || it.description.contains(query, true) }
+        list.add(main.panel("Skill manifest", "${found.size} / ${Skills.all.size}") {
+            add(View(main), height = main.dp(6))
+            found.forEachIndexed { i, skill ->
+                addEntry(main.entry(skill.name, skill.description.let { if (it.length > 110) it.take(110) + "…" else it }, R.drawable.ic_skills) {
+                    main.choose(skill.name, listOf("Use in chat", "Read the skill")) {
+                        if (it == 0) { ChatSession.skill = skill; main.open(0) }
+                        else main.show(TextScreen(main, skill.name, skill.body()) { main.show(SkillsScreen(main)) })
+                    }
+                }, i == 0)
+            }
+        })
     }
 
     override fun back(): Boolean { main.open(1); return true }
 }
 
 class ImageScreen(main: MainActivity) : Screen(main) {
-    private val prompt = main.input("Ilarawan ang gusto mong larawan", lines = 3)
+    private val prompt = main.input("Describe the picture you want", lines = 3)
     private val picture = ImageView(main).apply { adjustViewBounds = true }
-    private val status = main.label("", 14f, R.color.muted)
+    private val status = main.label("", 12f, tone.muted)
     private val actions = main.row()
     private var cancel: Cancel? = null
-    private val go = main.button("Gumawa", true) { if (cancel != null) cancel?.cancel() else create() }
+    private val go = main.button("Create", true) { if (cancel != null) cancel?.cancel() else create() }
     private var size = "1024x1024"
-    override val view = main.page("Larawan") {
-        add(main.label("Gumagamit ng API (${Settings.imageModel}). May bayad ito sa OpenAI account mo.", 14f, R.color.muted), top = 6)
+    override val view = main.page("Tasks / Image", "Create an image.") {
+        add(main.label("Uses the API (${Settings.imageModel}) and is billed to your OpenAI account.", 12f, tone.muted), top = 6)
         add(prompt, top = 12)
         val sizes = main.row()
-        val options = listOf("1024x1024" to "Parisukat", "1024x1536" to "Patayo", "1536x1024" to "Pahiga")
-        val pick = main.button("Hugis: Parisukat") {}
-        pick.setOnClickListener { main.choose("Hugis", options.map { it.second }) { size = options[it].first; pick.text = "Hugis: ${options[it].second}" } }
+        val options = listOf("1024x1024" to "Square", "1024x1536" to "Portrait", "1536x1024" to "Landscape")
+        val pick = main.button("Shape: Square") {}
+        pick.setOnClickListener { main.choose("Shape", options.map { it.second }) { size = options[it].first; pick.text = "Shape: ${options[it].second}" } }
         sizes.add(pick, width = 0, weight = 1f)
         sizes.add(go, width = 0, weight = 1f, start = 8)
         add(sizes, top = 10)
@@ -126,12 +180,12 @@ class ImageScreen(main: MainActivity) : Screen(main) {
 
     private fun create() {
         val text = prompt.text.toString().trim()
-        if (text.isEmpty()) return main.toast("Ilagay muna ang paglalarawan")
+        if (text.isEmpty()) return main.toast("Enter a description first")
         Ai.problem(Backend.API)?.let { return main.toast(it) }
         val token = Cancel()
         cancel = token
-        go.text = "Itigil"
-        status.text = "Ginagawa… karaniwang wala pang isang minuto."
+        go.text = "Stop"
+        status.text = "Creating… this usually takes under a minute."
         val file = File(main.cacheDir, "image.png")
         App.pool.execute {
             val error = runCatching { Ai.image(text, size, file, token) }.exceptionOrNull()
@@ -139,14 +193,14 @@ class ImageScreen(main: MainActivity) : Screen(main) {
             val bitmap = if (error == null) BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 2 }) else null
             App.ui.post {
                 cancel = null
-                go.text = "Gumawa"
+                go.text = "Create"
                 status.text = error?.message ?: ""
                 if (bitmap == null) return@post
                 picture.setImageBitmap(bitmap)
                 actions.removeAllViews()
-                actions.add(main.button("I-save") {
-                    main.saveAs("larawan.png", "image/png") { uri ->
-                        main.background({ main.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }) { main.toast("Na-save") }
+                actions.add(main.button("Save") {
+                    main.saveAs("image.png", "image/png") { uri ->
+                        main.background({ main.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }) { main.toast("Saved") }
                     }
                 }, width = WRAP)
             }
@@ -158,26 +212,26 @@ class ImageScreen(main: MainActivity) : Screen(main) {
 }
 
 class SpeechScreen(main: MainActivity) : Screen(main) {
-    private val text = main.input("Text na babasahin", lines = 5)
-    private val status = main.label("", 14f, R.color.muted)
+    private val text = main.input("Text to speak", lines = 5)
+    private val status = main.label("", 12f, tone.muted)
     private val file = File(main.cacheDir, "speech.mp3")
     private var player: MediaPlayer? = null
     private var cancel: Cancel? = null
     private var voice = "alloy"
-    override val view = main.page("Boses") {
+    override val view = main.page("Tasks / Speech", "Speak a text.") {
         add(text, top = 12)
-        add(main.button("Basahin gamit ang telepono (offline)") { if (text.text.isNotBlank()) main.speakLocally(text.text.toString()) }, top = 10)
+        add(main.button("Speak with the phone (offline)") { if (text.text.isNotBlank()) main.speakLocally(text.text.toString()) }, top = 10)
         val voices = listOf("alloy", "ash", "coral", "echo", "nova", "sage", "shimmer")
         val row = main.row()
-        val pick = main.button("Boses: alloy") {}
-        pick.setOnClickListener { main.choose("Boses ng API", voices) { voice = voices[it]; pick.text = "Boses: $voice" } }
+        val pick = main.button("Voice: alloy") {}
+        pick.setOnClickListener { main.choose("API voice", voices) { voice = voices[it]; pick.text = "Voice: $voice" } }
         row.add(pick, width = 0, weight = 1f)
-        row.add(main.button("Gamitin ang API", true) { create() }, width = 0, weight = 1f, start = 8)
+        row.add(main.button("Use the API", true) { create() }, width = 0, weight = 1f, start = 8)
         add(row, top = 10)
         add(status, top = 10)
-        add(main.button("I-save ang huling audio (MP3)") {
-            if (!file.exists()) main.toast("Wala pang audio") else main.saveAs("boses.mp3", "audio/mpeg") { uri ->
-                main.background({ main.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }) { main.toast("Na-save") }
+        add(main.button("Save last audio (MP3)") {
+            if (!file.exists()) main.toast("No audio yet") else main.saveAs("speech.mp3", "audio/mpeg") { uri ->
+                main.background({ main.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }) { main.toast("Saved") }
             }
         }, top = 10)
     }
@@ -187,18 +241,18 @@ class SpeechScreen(main: MainActivity) : Screen(main) {
         Ai.problem(Backend.API)?.let { return main.toast(it) }
         val token = Cancel()
         cancel = token
-        status.text = "Ginagawa ang audio…"
+        status.text = "Creating the audio…"
         val words = text.text.toString()
         App.pool.execute {
             val error = runCatching { Ai.speech(words, voice, file, token) }.exceptionOrNull()
             App.ui.post {
                 cancel = null
-                status.text = error?.message ?: if (words.length > 4000) "Unang 4000 letra lang ang nabasa." else ""
+                status.text = error?.message ?: if (words.length > 4000) "Only the first 4,000 characters were spoken." else ""
                 if (error == null && !token.cancelled) try {
                     player?.release()
                     player = MediaPlayer().apply { setDataSource(file.path); prepare(); start() }
                 } catch (e: IOException) {
-                    status.text = "Hindi mapatugtog: ${e.message}"
+                    status.text = "Could not play: ${e.message}"
                 }
             }
         }
@@ -210,26 +264,26 @@ class SpeechScreen(main: MainActivity) : Screen(main) {
 
 class CliScreen(main: MainActivity) : Screen(main) {
     private val command = main.input("models list")
-    private val output = main.label("", 12f).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true) }
+    private val output = main.label("", 11f).apply { setTextIsSelectable(true) }
     private var cancel: Cancel? = null
-    private val go = main.button("Patakbuhin", true) { if (cancel != null) cancel?.cancel() else run() }
-    override val view = main.page("OpenAI CLI") {
+    private val go = main.button("Run", true) { if (cancel != null) cancel?.cancel() else run() }
+    override val view = main.page("Tasks / OpenAI CLI", "Run a command.") {
         val where = if (Settings.backend == Backend.LOCAL) "Local AI" else "API"
-        add(main.label("Kumokonekta sa: $where. Isulat ang command nang walang \"openai\". Ang mga file ay galing sa workspace.", 14f, R.color.muted), top = 6)
+        add(main.label("Connects to $where. Type the command without \"openai\". File paths are relative to the workspace.", 12f, tone.muted), top = 6)
         add(command, top = 12)
         val row = main.row()
-        row.add(main.button("Halimbawa") {
+        row.add(main.button("Examples") {
             val model = if (Settings.backend == Backend.LOCAL) "local" else Settings.model
             val samples = listOf(
                 "--help", "models list", "explore files",
-                "chat completions create --model $model --message '{role: user, content: Kumusta}'",
+                "chat completions create --model $model --message '{role: user, content: Hello}'",
                 "tokenizer --help", "responses create --help",
             )
-            main.choose("Mga halimbawa", samples) { command.setText(samples[it]) }
+            main.choose("Examples", samples) { command.setText(samples[it]) }
         }, width = 0, weight = 1f)
         row.add(go, width = 0, weight = 1f, start = 8)
         add(row, top = 10)
-        add(output, top = 14)
+        add(main.panel("Output") { add(output, top = 10) }, top = 14)
     }
 
     private fun run() {
@@ -238,8 +292,8 @@ class CliScreen(main: MainActivity) : Screen(main) {
         if (Settings.backend == Backend.LOCAL && "--help" !in args) Ai.problem(Backend.LOCAL)?.let { return main.toast(it) }
         val token = Cancel()
         cancel = token
-        go.text = "Itigil"
-        output.text = "Tumatakbo…"
+        go.text = "Stop"
+        output.text = "Running…"
         val env = Ai.cliEnv(Settings.backend)
         App.pool.execute {
             val text = StringBuilder()
@@ -247,13 +301,13 @@ class CliScreen(main: MainActivity) : Screen(main) {
                 val result = Native.run(
                     Native.builder(listOf(Native.OPENAI_CLI) + args, App.workspace, env), cancel = token, timeoutSeconds = 600,
                 ) { part -> synchronized(text) { text.append(part) }; App.ui.post { output.text = synchronized(text) { text.toString() } } }
-                if (token.cancelled) "\n[itinigil]" else if (result.code != 0) "\n[exit code ${result.code}]" else ""
+                if (token.cancelled) "\n[stopped]" else if (result.code != 0) "\n[exit code ${result.code}]" else ""
             } catch (e: Exception) {
                 "\n${e.message}"
             }
             App.ui.post {
                 cancel = null
-                go.text = "Patakbuhin"
+                go.text = "Run"
                 output.text = synchronized(text) { text.toString() } + problem
             }
         }
@@ -282,7 +336,7 @@ class CliScreen(main: MainActivity) : Screen(main) {
                 }
                 i++
             }
-            if (quote != ' ') throw IOException("Kulang ang panipi (quote) sa command")
+            if (quote != ' ') throw IOException("The command has an unclosed quote")
             if (open) out += word.toString()
             return out
         }
@@ -291,15 +345,15 @@ class CliScreen(main: MainActivity) : Screen(main) {
 
 class FilesScreen(main: MainActivity, private val path: String = "") : Screen(main) {
     private val workspace = Workspace(App.workspace)
-    override val view: View = main.page(if (path.isEmpty()) "Files" else path) {
-        if (path.isEmpty()) add(main.label("Ang mga file dito ang nababasa at nababago ng Agent.", 14f, R.color.muted), top = 6)
+    override val view: View = main.page("Workspace / ${path.ifEmpty { "root" }}", if (path.isEmpty()) "Your files." else path.substringAfterLast('/')) {
+        if (path.isEmpty()) add(main.label("The Agent can read and change what is stored here.", 12f, tone.muted), top = 6)
         val row = main.row()
-        row.add(main.button("Bago") {
-            main.ask("Bagong file", "halimbawa: index.html") { name ->
+        row.add(main.button("New", true) {
+            main.ask("New file", "for example: index.html") { name ->
                 if (name.isNotEmpty()) main.background({
                     val file = workspace.resolve("$path/$name")
                     file.parentFile?.mkdirs()
-                    if (!file.createNewFile()) throw IOException("Mayroon nang ganyang file")
+                    if (!file.createNewFile()) throw IOException("That file already exists")
                     workspace.relative(file)
                 }) { main.show(EditorScreen(main, it)) }
             }
@@ -308,10 +362,10 @@ class FilesScreen(main: MainActivity, private val path: String = "") : Screen(ma
             main.pickFile { uri ->
                 val name = main.nameOf(uri)
                 main.background({
-                    val stream = main.contentResolver.openInputStream(uri) ?: throw IOException("Hindi mabuksan ang file")
+                    val stream = main.contentResolver.openInputStream(uri) ?: throw IOException("Could not open the file")
                     if (name.endsWith(".zip", true)) workspace.unzip(stream) else {
                         val file = workspace.resolve("$path/${name.replace('/', '_')}")
-                        if (file.exists()) throw IOException("Mayroon nang $name")
+                        if (file.exists()) throw IOException("$name already exists")
                         stream.use { input -> file.outputStream().use { input.copyTo(it) } }
                     }
                 }) { main.show(FilesScreen(main, path)) }
@@ -319,26 +373,31 @@ class FilesScreen(main: MainActivity, private val path: String = "") : Screen(ma
         }, width = 0, weight = 1f, start = 6)
         row.add(main.button("Export") {
             main.saveAs("workspace.zip", "application/zip") { uri ->
-                main.background({ workspace.zip(main.contentResolver.openOutputStream(uri)!!) }) { main.toast("Na-export bilang zip") }
+                main.background({ workspace.zip(main.contentResolver.openOutputStream(uri)!!) }) { main.toast("Exported as zip") }
             }
         }, width = 0, weight = 1f, start = 6)
         add(row, top = 12)
         val entries = workspace.resolve(path).listFiles().orEmpty().sortedWith(compareBy({ it.isFile }, { it.name.lowercase() }))
-        if (entries.isEmpty()) add(main.label("Walang file. Gumawa ng bago o mag-import ng file o zip.", 15f, R.color.muted), top = 20)
-        entries.take(500).forEach { file ->
-            val relative = workspace.relative(file)
-            add(main.card(if (file.isDirectory) "${file.name}/" else file.name, if (file.isDirectory) "Folder" else "%,d bytes".format(file.length())) {
-                if (file.isDirectory) main.show(FilesScreen(main, relative)) else main.show(EditorScreen(main, relative))
-            }.apply {
-                setOnLongClickListener {
-                    main.confirm("Burahin?", relative, "Burahin") {
-                        main.background({ file.deleteRecursively() }) { main.show(FilesScreen(main, path)) }
+        val used = entries.filter { it.isFile }.sumOf { it.length() }
+        add(main.panel("File manifest", "${entries.size} items / ${"%,d".format(used)} B") {
+            if (entries.isEmpty()) add(main.label("Empty. Create a file, or import a file or zip.", 13f, tone.muted), top = 12)
+            else add(View(main), height = main.dp(6))
+            entries.take(500).forEachIndexed { i, file ->
+                val relative = workspace.relative(file)
+                addEntry(main.entry(if (file.isDirectory) "${file.name}/" else file.name, if (file.isDirectory) "Folder" else "%,d bytes".format(file.length()),
+                    if (file.isDirectory) R.drawable.ic_files else R.drawable.ic_file) {
+                    if (file.isDirectory) main.show(FilesScreen(main, relative)) else main.show(EditorScreen(main, relative))
+                }.apply {
+                    setOnLongClickListener {
+                        main.confirm("Delete?", relative, "Delete") {
+                            main.background({ file.deleteRecursively() }) { main.show(FilesScreen(main, path)) }
+                        }
+                        true
                     }
-                    true
-                }
-            }, top = 8)
-        }
-        if (entries.isNotEmpty()) add(main.label("Pindutin nang matagal para magbura.", 13f, R.color.muted), top = 12)
+                }, i == 0)
+            }
+        }, top = 12)
+        if (entries.isNotEmpty()) add(main.label("Press and hold an item to delete it.", 11f, tone.muted), top = 10)
     }
 
     override fun back(): Boolean {
@@ -355,55 +414,56 @@ class EditorScreen(main: MainActivity, private val path: String) : Screen(main) 
     private val field = main.input("", lines = 10).apply {
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        typeface = Typeface.MONOSPACE
         textSize = 13f
         setText(original)
     }
     override val view: View = main.column(12).apply {
         val top = main.row()
-        top.add(main.label(path, 16f, bold = true), width = 0, weight = 1f)
-        top.add(main.button("Kunin") {
+        top.add(main.label(path, 14f), width = 0, weight = 1f)
+        top.add(main.button("Export") {
             main.saveAs(file.name, "application/octet-stream") { uri ->
-                main.background({ main.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }) { main.toast("Na-save") }
+                main.background({ main.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } } }) { main.toast("Saved") }
             }
         }, width = WRAP)
-        if (editable) top.add(main.button("I-save", true) { file.writeText(field.text.toString()); main.toast("Na-save"); leave() }, width = WRAP, start = 6)
+        if (editable) top.add(main.button("Save", true) { file.writeText(field.text.toString()); main.toast("Saved"); leave() }, width = WRAP, start = 6)
         add(top)
         if (editable) add(field, top = 8, height = 0, weight = 1f)
-        else add(main.label("Hindi ma-edit dito ang file na ito (binary o masyadong malaki).", 15f, R.color.muted), top = 16)
+        else add(main.label("This file cannot be edited here because it is binary or too large.", 13f, tone.muted), top = 16)
     }
 
     private fun leave() = main.show(FilesScreen(main, path.substringBeforeLast('/', "")))
 
     override fun back(): Boolean {
-        if (editable && field.text.toString() != original) main.confirm("Itapon ang mga binago?", path, "Itapon") { leave() } else leave()
+        if (editable && field.text.toString() != original) main.confirm("Discard changes?", path, "Discard") { leave() } else leave()
         return true
     }
 }
 
 class ModelsScreen(main: MainActivity) : Screen(main) {
     private val body = main.column()
-    private val progress = main.label("", 14f, R.color.muted)
+    private val progress = main.column()
     private var open = true
-    override val view = main.page("Local AI") { add(body) }
+    override val view = main.page("On-device / no internet needed", "Run it locally.") { add(body, top = 14) }
 
     init {
-        Engine.onChange = ::draw
         Models.onChange = ::draw
         draw()
         tick()
     }
 
+    override fun engineChanged() = draw()
+
     override fun closed() {
         open = false
-        Engine.onChange = {}
         Models.onChange = {}
     }
 
     private fun tick() {
         if (!open) return
         Models.download?.let {
-            progress.text = it.status.ifEmpty { "${it.info.title}: ${Models.size(it.bytes)} / ${Models.size(it.info.bytes)} (${it.bytes * 100 / it.info.bytes}%)" }
+            progress.removeAllViews()
+            val part = it.bytes.toFloat() / it.info.bytes
+            progress.add(main.meter(it.status.ifEmpty { it.info.title }, "${Models.size(it.bytes)} / ${Models.size(it.info.bytes)}", part))
         }
         App.ui.postDelayed(::tick, 700)
     }
@@ -411,82 +471,94 @@ class ModelsScreen(main: MainActivity) : Screen(main) {
     private fun draw() {
         if (!open) return
         body.removeAllViews()
-        val running = Engine.model?.name ?: ""
-        val status = when (Engine.state) {
-            Engine.State.READY -> "Tumatakbo: $running"
-            Engine.State.STARTING -> "Nilo-load ang $running…"
-            Engine.State.FAILED -> "Hindi tumakbo: ${Engine.error}"
-            Engine.State.STOPPED -> "Nakapatay. Kapag may modelo na, gagana ito kahit walang internet."
-        }
-        body.add(main.label(status, 15f, if (Engine.state == Engine.State.FAILED) R.color.danger else R.color.text), top = 8)
-        if (Engine.state == Engine.State.READY || Engine.state == Engine.State.STARTING) {
-            val row = main.row()
-            row.add(main.button("Patayin") { App.pool.execute { Engine.stop() } }, width = 0, weight = 1f)
-            row.add(main.button("Mag-chat", true) { Settings.backend = Backend.LOCAL; main.open(0) }, width = 0, weight = 1f, start = 8)
-            body.add(row, top = 10)
-        }
-        if (Engine.state != Engine.State.STOPPED) body.add(main.button("Tingnan ang log") {
-            main.show(TextScreen(main, "Log", Engine.logText()) { main.open(3) })
-        }, top = 8)
+        val running = Engine.state == Engine.State.READY || Engine.state == Engine.State.STARTING
+        body.add(main.panel("Engine", Engine.state.name) {
+            val status = when (Engine.state) {
+                Engine.State.READY -> "Running ${Engine.model?.name}"
+                Engine.State.STARTING -> "Loading ${Engine.model?.name}…"
+                Engine.State.FAILED -> "Failed: ${Engine.error}"
+                Engine.State.STOPPED -> "No model is running. Start one below, or download one first."
+            }
+            add(main.label(status, 13f, if (Engine.state == Engine.State.FAILED) tone.danger else tone.text), top = 10)
+            if (running) {
+                val row = main.row()
+                row.add(main.button("Open chat", true) { Settings.backend = Backend.LOCAL; main.open(0) }, width = 0, weight = 1f)
+                row.add(main.button("Stop") { App.pool.execute { Engine.stop() } }, width = 0, weight = 1f, start = 8)
+                add(row, top = 12)
+            }
+            if (Engine.state != Engine.State.STOPPED) add(main.button("View log") {
+                main.show(TextScreen(main, "Engine log", Engine.logText()) { main.open(3) })
+            }, top = 8)
+        })
 
         val installed = Models.installed()
-        if (installed.isNotEmpty()) body.add(main.heading("Nasa telepono"), top = 22)
-        installed.forEach { file ->
-            body.add(main.card(file.name, "${Models.size(file.length())} · I-tap para paandarin o burahin") {
-                main.choose(file.name, listOf("Paandarin", "Burahin")) { if (it == 0) start(file) else delete(file) }
-            }, top = 8)
-        }
-
-        Models.download?.let { job ->
-            body.add(main.heading("Nagda-download"), top = 22)
-            body.add(progress, top = 8)
-            body.add(main.button("I-pause") { job.cancelled = true }, top = 8)
-        }
-        if (Models.message.isNotEmpty()) body.add(main.label(Models.message, 15f), top = 14)
-
         val names = installed.map { it.name }
         val missing = Models.catalog.filter { it.file !in names }
-        if (missing.isNotEmpty()) body.add(main.heading("Puwedeng i-download"), top = 22)
-        missing.forEach { info ->
-            val started = File(Models.dir, info.file + ".part").length()
-            val note = if (started > 0) " Naka-${started * 100 / info.bytes}% na." else ""
-            body.add(main.card("${info.title} · ${Models.size(info.bytes)}", info.note + note) {
-                if (Models.download != null) main.toast("May dina-download pa") else
-                    main.confirm("I-download ang ${info.title}?", "${Models.size(info.bytes)} mula sa Hugging Face. Mas mabuting naka-Wi-Fi.", "I-download") { Models.startDownload(info) }
-            }, top = 8)
-        }
-        body.add(main.button("Mag-import ng GGUF file") {
-            main.pickFile { uri ->
-                Models.message = "Kinokopya ang file…"
-                draw()
-                val name = main.nameOf(uri)
-                App.pool.execute {
-                    Models.message = try {
-                        "Na-import: " + Models.import(name, main.contentResolver.openInputStream(uri) ?: throw IOException("hindi mabuksan")).name
-                    } catch (e: Exception) {
-                        e.message ?: "Hindi na-import"
-                    }
-                    App.ui.post(::draw)
-                }
+        body.add(main.panel("Model manifest", "${installed.size} installed") {
+            Models.download?.let { job ->
+                add(progress.apply { (parent as? android.view.ViewGroup)?.removeView(this) }, top = 12)
+                add(main.button("Pause download") { job.cancelled = true }, top = 10)
             }
-        }, top = 16)
+            if (Models.message.isNotEmpty()) add(main.label(Models.message, 13f, tone.accent), top = 10)
+            add(View(main), height = main.dp(6))
+            installed.forEachIndexed { i, file ->
+                addEntry(main.entry(file.name, "Installed / ${Models.size(file.length())}", R.drawable.ic_models) {
+                    main.choose(file.name, listOf("Start", "Delete")) { if (it == 0) start(file) else delete(file) }
+                }, i == 0)
+            }
+            missing.forEachIndexed { i, info ->
+                val done = File(Models.dir, info.file + ".part").length()
+                val note = if (done > 0) " ${done * 100 / info.bytes}% downloaded." else ""
+                addEntry(main.entry("${info.title} / ${Models.size(info.bytes)}", info.note + note, R.drawable.ic_storage) {
+                    if (Models.download != null) main.toast("Another download is running") else
+                        main.confirm("Download ${info.title}?", "${Models.size(info.bytes)} from Hugging Face. Wi-Fi recommended.", "Download") { Models.startDownload(info) }
+                }, i == 0 && installed.isEmpty())
+            }
+            add(main.button("Import GGUF file") { import() }, top = 10)
+        }, top = 12)
+
+        body.add(main.panel("Device diagnostics", "Android ${android.os.Build.VERSION.RELEASE}") {
+            val (free, total) = Engine.ram()
+            add(main.meter("RAM in use", "${Models.size(total - free)} / ${Models.size(total)}", 1f - free.toFloat() / maxOf(total, 1), R.drawable.ic_ram), top = 12)
+            val disk = main.filesDir
+            val used = disk.totalSpace - disk.usableSpace
+            add(main.meter("Storage in use", "${Models.size(used)} / ${Models.size(disk.totalSpace)}", used.toFloat() / maxOf(disk.totalSpace, 1), R.drawable.ic_storage), top = 12)
+            val charge = main.getSystemService(android.os.BatteryManager::class.java).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (charge in 0..100) add(main.meter("Battery", "$charge%", charge / 100f, R.drawable.ic_battery), top = 12)
+        }, top = 12)
+        body.add(operationsLog(main), top = 12)
+    }
+
+    private fun import() = main.pickFile { uri ->
+        Models.message = "Copying the file…"
+        draw()
+        val name = main.nameOf(uri)
+        App.pool.execute {
+            Models.message = try {
+                "Imported " + Models.import(name, main.contentResolver.openInputStream(uri) ?: throw IOException("Could not open the file")).name
+            } catch (e: Exception) {
+                e.message ?: "Import failed"
+            }
+            App.ui.post(::draw)
+        }
     }
 
     private fun start(file: File) {
         val go = { Models.message = ""; Settings.backend = Backend.LOCAL; App.pool.execute { Engine.start(file) }; Unit }
-        if (file.length() > Engine.totalRam() * 45 / 100) {
-            main.confirm("Malaki para sa RAM", "Maaaring bumagal o mag-hang ang telepono (${Models.size(Engine.totalRam())} ang RAM).", "Ituloy", go)
+        val total = Engine.ram().second
+        if (file.length() > total * 45 / 100) {
+            main.confirm("Large for this phone", "The phone may slow down or freeze. It has ${Models.size(total)} of RAM.", "Start anyway", go)
         } else go()
     }
 
     private fun delete(file: File) {
-        if (Engine.model == file && Engine.state in listOf(Engine.State.READY, Engine.State.STARTING)) return main.toast("Patayin muna ang modelo")
-        main.confirm("Burahin ang modelo?", file.name, "Burahin") { file.delete(); draw() }
+        if (Engine.model == file && Engine.state in listOf(Engine.State.READY, Engine.State.STARTING)) return main.toast("Stop the model first")
+        main.confirm("Delete model?", file.name, "Delete") { file.delete(); draw() }
     }
 }
 
 class SettingsScreen(main: MainActivity) : Screen(main) {
-    private val key = main.input(if (Settings.apiKey.isEmpty()) "sk-…" else "Naka-save na ang key (i-type para palitan)", secret = true)
+    private val key = main.input(if (Settings.apiKey.isEmpty()) "sk-…" else "Key saved. Type to replace it", secret = true)
     private val url = main.input("https://api.openai.com/v1", Settings.baseUrl)
     private val model = main.input("Model", Settings.model)
     private val image = main.input("Model", Settings.imageModel)
@@ -497,33 +569,45 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
 
     private fun android.widget.EditText.number() = apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
 
-    override val view = main.page("Settings") {
-        fun row(title: String, field: View, note: String = "") {
-            add(main.label(title, 15f, bold = true), top = 16)
-            if (note.isNotEmpty()) add(main.label(note, 13f, R.color.muted))
-            add(field, top = 6)
+    override val view = main.page("Configuration", "Set it up.") {
+        fun LinearLayout.field(title: String, field: View, note: String = "") {
+            add(main.label(title.uppercase(), 11f, tone.muted), top = 14)
+            add(field, top = 5)
+            if (note.isNotEmpty()) add(main.label(note, 11f, tone.muted), top = 4)
         }
-        add(main.heading("API"), top = 18)
-        row("API key", key, "Naka-encrypt sa telepono. Sa server lang na nasa ibaba ipinapadala.")
-        if (Settings.apiKey.isNotEmpty()) add(main.button("Alisin ang key") { Settings.apiKey = ""; main.open(4) }, top = 6)
-        row("Base URL", url, "Iwanang blangko para sa OpenAI. Puwede rin ang ibang OpenAI-compatible server, o Ollama sa Wi-Fi: http://192.168.x.x:11434/v1 (walang key).")
-        row("Model sa chat", model)
-        add(main.button("Kunin ang listahan ng models") {
-            save()
-            Ai.problem(Backend.API)?.let { return@button main.toast(it) }
-            main.background({ Ai.models(Backend.API) }) { list -> main.choose("Models", list) { model.setText(list[it]); save() } }
-        }, top = 6)
-        row("Model sa larawan", image)
-        row("Model sa boses", speech)
-        row("Model sa transcription", transcribe)
-        add(main.heading("Local AI"), top = 26)
-        row("Context (tokens)", contextSize, "1024 hanggang 8192. Mas mataas, mas maraming RAM.")
-        row("CPU threads", threads, "4 ang inirerekomenda sa Vivo Y12s; subukan ang 8.")
-        add(main.button("I-save", true) { if (save()) main.toast("Na-save. I-restart ang modelo kung binago ang Local AI.") }, top = 20)
-        add(main.button("Mga lisensya") {
+        add(main.panel("Palette", tone.title) {
+            val row = main.row()
+            Palette.values().forEachIndexed { i, palette ->
+                row.add(main.toggle(palette.title, palette == tone) {
+                    Settings.palette = palette
+                    main.recreate()
+                }.apply { if (palette != tone) setTextColor(palette.accent) }, width = 0, weight = 1f, start = if (i == 0) 0 else 6)
+            }
+            add(row, top = 12)
+        }, top = 14)
+        add(main.panel("API link", if (Settings.apiKey.isEmpty()) "no key" else "key saved") {
+            field("API key", key, "Encrypted on this phone. Sent only to the server below.")
+            if (Settings.apiKey.isNotEmpty()) add(main.button("Remove key") { Settings.apiKey = ""; main.open(4) }, top = 8)
+            field("Base URL", url, "Leave empty for OpenAI. Any OpenAI-compatible server works, or Ollama on Wi-Fi without a key: http://192.168.x.x:11434/v1")
+            field("Chat model", model)
+            add(main.button("Fetch model list") {
+                if (!save()) return@button
+                Ai.problem(Backend.API)?.let { return@button main.toast(it) }
+                main.background({ Ai.models(Backend.API) }) { list -> main.choose("Models", list) { model.setText(list[it]); save() } }
+            }, top = 8)
+            field("Image model", image)
+            field("Speech model", speech)
+            field("Transcription model", transcribe)
+        }, top = 12)
+        add(main.panel("Local engine", "applies on restart") {
+            field("Context in tokens", contextSize, "1024 to 8192. Higher values use more RAM.")
+            field("CPU threads", threads, "4 suits the Vivo Y12s. Try 8 to compare.")
+        }, top = 12)
+        add(main.button("Save settings", true) { if (save()) { main.toast("Saved"); main.refreshStatus() } }, top = 14)
+        add(main.button("Licenses") {
             val names = main.assets.list("licenses")!!.toList()
-            main.choose("Mga lisensya", names) { main.show(TextScreen(main, names[it], App.asset("licenses/${names[it]}")) { main.open(4) }) }
-        }, top = 10)
+            main.choose("Licenses", names) { main.show(TextScreen(main, names[it], App.asset("licenses/${names[it]}")) { main.open(4) }) }
+        }, top = 8)
     }
 
     private fun save(): Boolean {
@@ -540,7 +624,7 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
         }
         // A saved key belongs to the server it was entered for.
         if (newUrl.trimEnd('/') != Settings.baseUrl && typedKey.isEmpty() && Settings.apiKey.isNotEmpty()) {
-            main.confirm("Palitan ang server?", "Aalisin ang naka-save na API key para hindi ito mapunta sa bagong server. Ilagay muli ang key kung kailangan.", "Palitan") {
+            main.confirm("Change server?", "The saved API key will be removed so it is not sent to the new server. Enter a key again if you need one.", "Change") {
                 Settings.apiKey = ""
                 apply()
                 main.open(4)

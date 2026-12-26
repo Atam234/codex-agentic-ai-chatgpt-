@@ -67,11 +67,11 @@ object ChatSession {
             Agent.trim(chat.messages.toList(), budget).forEach { list.put(it) }
             list.put(JSONObject().put("role", "user").put("content", App.asset("prompts/compact.md")))
             val reply = Ai.chat(backend, list, null, token, {}, { App.ui.post { stream.append(it); view?.streamChanged() } })
-            if (reply.text.isBlank()) throw AiException("Walang naibigay na buod.")
+            if (reply.text.isBlank()) throw AiException("The model returned no summary.")
             onUi {
                 chat.messages.clear()
-                chat.messages += JSONObject().put("role", "user").put("content", "Buod ng naunang usapan:\n\n${reply.text}")
-                chat.messages += JSONObject().put("role", "assistant").put("content", "Sige, itutuloy natin mula rito.")
+                chat.messages += JSONObject().put("role", "user").put("content", "Summary of the earlier conversation:\n\n${reply.text}")
+                chat.messages += JSONObject().put("role", "assistant").put("content", "Understood. We can continue from here.")
                 stream.clear()
                 view?.messagesChanged()
             }
@@ -93,7 +93,7 @@ object ChatSession {
                 job(token)
                 ""
             } catch (e: Exception) {
-                if (token.cancelled) "Itinigil." else e.message ?: e.javaClass.simpleName
+                if (token.cancelled) "Stopped." else e.message ?: e.javaClass.simpleName
             }
             App.ui.post {
                 // Keep what was already written when the answer was cut short.

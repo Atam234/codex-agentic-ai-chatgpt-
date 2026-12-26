@@ -14,30 +14,24 @@ import java.io.File
 class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
     override val view: LinearLayout = main.column()
     private val chips = main.row()
+    private val skillRow = main.column().apply { setPadding(main.dp(10), 0, main.dp(10), 0) }
     private val list = main.column(12)
     private val scroll = ScrollView(main).apply { addView(list) }
     private val streaming = main.label("").apply { setTextIsSelectable(false) }
-    private val field = main.input("Magtanong…", lines = 1).apply {
+    private val field = main.input("Enter a message", lines = 1).apply {
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         maxLines = 5
     }
-    private val send = main.button("Ipadala", true) { if (ChatSession.running) ChatSession.stop() else submit() }
+    private val send = main.button("Send", true) { if (ChatSession.running) ChatSession.stop() else submit() }
     private var redrawQueued = false
     private var recorder: MediaRecorder? = null
-    private val mic: TextView = main.button("Boses") { voice() }
+    private val mic: TextView = main.button("Voice") { voice() }
 
     init {
-        val top = main.row().apply { setPadding(main.dp(12), main.dp(8), main.dp(12), main.dp(4)) }
-        top.add(main.label("Codex Mobile", 20f, bold = true), width = 0, weight = 1f)
-        top.add(main.button("Menu") { menu() }, width = WRAP)
-        view.add(top)
-        view.add(android.widget.HorizontalScrollView(main).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(main.dp(12), 0, main.dp(12), main.dp(4))
-            clipToPadding = false
-            addView(chips)
-        })
+        chips.setPadding(main.dp(10), main.dp(8), main.dp(10), main.dp(4))
+        view.add(chips)
+        view.add(skillRow)
         view.add(scroll, height = 0, weight = 1f)
         val bottom = main.row().apply {
             setPadding(main.dp(10), main.dp(8), main.dp(10), main.dp(8))
@@ -60,18 +54,25 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
 
     private fun drawChips() {
         chips.removeAllViews()
-        fun chip(text: String, on: Boolean, click: () -> Unit) = chips.add(main.button(text, on, click).apply { textSize = 13f }, width = WRAP, start = if (chips.childCount == 0) 0 else 6)
-        val local = Settings.backend == Backend.LOCAL
-        chip(if (local) "Local AI" else "API: ${Settings.model}", true) {
-            Settings.backend = if (local) Backend.API else Backend.LOCAL
+        skillRow.removeAllViews()
+        fun pick(backend: Backend) {
+            Settings.backend = backend
             drawChips()
+            main.refreshStatus()
             if (ChatSession.conversation.messages.isEmpty()) messagesChanged()
         }
-        chip(if (ChatSession.mode == Mode.AGENT) "Agent: ON" else "Agent: OFF", ChatSession.mode == Mode.AGENT) {
-            ChatSession.mode = if (ChatSession.mode == Mode.AGENT) Mode.CHAT else Mode.AGENT
+        val local = Settings.backend == Backend.LOCAL
+        val agent = ChatSession.mode == Mode.AGENT
+        chips.add(main.toggle("Local", local) { pick(Backend.LOCAL) }, width = 0, weight = 1f)
+        chips.add(main.toggle("API", !local) { pick(Backend.API) }, width = 0, weight = 1f, start = 5)
+        chips.add(main.toggle(if (agent) "Agent on" else "Agent off", agent) {
+            ChatSession.mode = if (agent) Mode.CHAT else Mode.AGENT
             drawChips()
+        }, width = 0, weight = 1.35f, start = 5)
+        chips.add(main.button("Menu") { menu() }, width = 0, weight = 1.05f, start = 5)
+        ChatSession.skill?.let { skill ->
+            skillRow.add(main.toggle("Skill: ${skill.name}  ×", true) { ChatSession.skill = null; drawChips() }, top = 4)
         }
-        ChatSession.skill?.let { skill -> chip("Skill: ${skill.name}  ✕", true) { ChatSession.skill = null; drawChips() } }
     }
 
     private fun submit() {
@@ -83,19 +84,19 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
     }
 
     private fun menu() {
-        val items = listOf("Bagong usapan", "Mga dating usapan", "Pumili ng skill", "Paikliin ang usapan (compact)", "Burahin ang usapang ito")
+        val items = listOf("New conversation", "Past conversations", "Choose a skill", "Compact conversation", "Delete this conversation")
         main.choose("Menu", items) { pick ->
-            if (ChatSession.running && pick != 2) return@choose main.toast("Itigil muna ang tumatakbong sagot.")
+            if (ChatSession.running && pick != 2) return@choose main.toast("Stop the running reply first.")
             when (pick) {
                 0 -> ChatSession.open(Conversation.create())
                 1 -> {
                     val chats = Conversation.files().take(100).mapNotNull { runCatching { Conversation.load(it) }.getOrNull() }
-                    if (chats.isEmpty()) main.toast("Wala pang naka-save") else
-                        main.choose("Mga usapan", chats.map { it.title }) { ChatSession.open(chats[it]) }
+                    if (chats.isEmpty()) main.toast("No saved conversations yet") else
+                        main.choose("Conversations", chats.map { it.title }) { ChatSession.open(chats[it]) }
                 }
                 2 -> main.show(SkillsScreen(main))
                 3 -> Ai.problem(Settings.backend)?.let { main.toast(it) } ?: ChatSession.compact()
-                4 -> main.confirm("Burahin ang usapan?", ChatSession.conversation.title, "Burahin") {
+                4 -> main.confirm("Delete conversation?", ChatSession.conversation.title, "Delete") {
                     ChatSession.conversation.file.delete()
                     ChatSession.open(Conversation.create())
                 }
@@ -109,10 +110,10 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
 
     private fun voice() {
         if (recorder != null) {
-            val audio = stopRecording() ?: return main.toast("Masyadong maikli")
+            val audio = stopRecording() ?: return main.toast("Recording too short")
             mic.text = "…"
             main.background({
-                try { Ai.transcribe(audio, Cancel()) } finally { audio.delete(); App.ui.post { mic.text = "Boses" } }
+                try { Ai.transcribe(audio, Cancel()) } finally { audio.delete(); App.ui.post { mic.text = "VOICE" } }
             }) { field.append(it) }
             return
         }
@@ -142,10 +143,10 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
                 next.start()
                 recorder = next
                 recording = file
-                mic.text = "Tapos na"
+                mic.text = "DONE"
             } catch (e: Exception) {
                 next.release()
-                main.toast("Hindi magamit ang mikropono: ${e.message}")
+                main.toast("Microphone unavailable: ${e.message}")
             }
         }
     }
@@ -162,14 +163,18 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
             null
         } finally {
             active.release()
-            mic.text = "Boses"
+            mic.text = "VOICE"
         }
     }
 
     // endregion
 
+    override fun engineChanged() {
+        if (ChatSession.conversation.messages.isEmpty()) messagesChanged()
+    }
+
     override fun runningChanged() {
-        send.text = if (ChatSession.running) "Itigil" else "Ipadala"
+        send.text = if (ChatSession.running) "STOP" else "SEND"
         view.keepScreenOn = ChatSession.running
     }
 
@@ -186,9 +191,9 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
         val follow = scroll.scrollY + scroll.height >= list.height - main.dp(80)
         streaming.text = when {
             ChatSession.stream.isNotEmpty() -> ChatSession.stream
-            ChatSession.thinking -> "Nag-iisip…"
-            Settings.backend == Backend.LOCAL -> "Binabasa ang tanong… (mas matagal sa Local AI)"
-            else -> "Hinihintay ang sagot…"
+            ChatSession.thinking -> "Thinking…"
+            Settings.backend == Backend.LOCAL -> "Reading the prompt… This takes longer on Local AI."
+            else -> "Waiting for the reply…"
         }
         if (follow) scroll.post { scroll.scrollTo(0, list.height) }
     }
@@ -203,46 +208,60 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
             drawStream()
         }
         ChatSession.approval?.let(::drawApproval)
-        if (ChatSession.error.isNotEmpty()) list.add(main.label(ChatSession.error, 15f, R.color.danger), top = 12)
-        scroll.post { scroll.scrollTo(0, list.height) }
+        if (ChatSession.error.isNotEmpty()) list.add(main.label(ChatSession.error, 14f, tone.danger), top = 12)
+        scroll.post { scroll.scrollTo(0, if (messages.isEmpty()) 0 else list.height) }
     }
 
     private fun empty() {
-        list.add(main.label("Ano ang gagawin natin?", 22f, bold = true), top = 24)
-        list.add(main.label(
-            Ai.problem(Settings.backend) ?: "I-tap ang unang button sa itaas para lumipat sa Local AI o API. Buksan ang Agent para makabasa at makapag-edit ng files.",
-            15f, R.color.muted), top = 8)
-        listOf("Gumawa ng simpleng web page na calculator", "Ipaliwanag ang API sa simpleng salita", "Gawan ako ng plano sa pag-aaral ng programming").forEach { text ->
-            list.add(main.button(text) { field.setText(text); field.setSelection(text.length) }, top = 10)
-        }
+        val api = Ai.problem(Backend.API) == null
+        val files = App.workspace.walkTopDown().filter { it.isFile }.take(1000).count()
+        val links = listOf("LOCAL AI" to (Engine.state == Engine.State.READY), "API" to api, "WORKSPACE" to (files > 0))
+        list.add(main.label("FIELD CONSOLE / ${if (Settings.backend == Backend.LOCAL) "LOCAL AI" else Settings.model.uppercase()}", 11f, tone.muted), top = 8)
+        list.add(main.headline("What should we build?"), top = 4)
+        list.add(main.panel("Link scanner", "${links.count { it.second }} / 3 ready") {
+            add(ScannerView(main, links), top = 12, height = main.dp(190))
+            val stats = main.row()
+            stats.add(main.stat("Model RAM", Models.size(Engine.model?.takeIf { Engine.state == Engine.State.READY }?.length() ?: 0), "local"), width = 0, weight = 1f)
+            stats.add(main.stat("Context", "%,d".format(Settings.context), "tokens"), width = 0, weight = 1f, start = 6)
+            stats.add(main.stat("Files", if (files >= 1000) "1000+" else "$files", "workspace"), width = 0, weight = 1f, start = 6)
+            add(stats, top = 14)
+            Ai.problem(Settings.backend)?.let { add(main.label(it, 13f, tone.muted), top = 12) }
+        }, top = 14)
+        list.add(main.panel("Quick start") {
+            listOf("Build a simple calculator web page", "Explain what an API is in simple words", "Plan how I can learn programming").forEachIndexed { i, text ->
+                if (i == 0) add(android.view.View(main), height = main.dp(6))
+                addEntry(main.entry(text, "") { field.setText(text); field.setSelection(text.length) }, i == 0)
+            }
+        }, top = 12)
     }
 
     private fun draw(message: JSONObject) {
         val content = message.optString("content")
         when (message.getString("role")) {
-            "user" -> list.add(main.label(content).apply {
-                background = main.box(R.color.mine)
-                setPadding(main.dp(12), main.dp(10), main.dp(12), main.dp(10))
-                setTextIsSelectable(true)
+            "user" -> list.add(main.column(12).apply {
+                background = main.frame(Frame.PANEL)
+                add(main.caps("You", 11f, tone.muted), start = 4)
+                add(main.label(content).apply { setTextIsSelectable(true) }, top = 4, start = 4)
             }, top = 14)
             "assistant" -> {
                 if (content.isNotBlank()) {
-                    list.add(main.label(main.markdown(content)).apply { setTextIsSelectable(true); setLineSpacing(0f, 1.12f) }, top = 12)
+                    list.add(main.caps("Codex", 11f, tone.accent), top = 14)
+                    list.add(main.label(markdown(content)).apply { setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, top = 4)
                     list.add(main.row().apply {
-                        fun action(name: String, run: () -> Unit) = add(main.label(name, 13f, R.color.muted, true).apply {
+                        fun action(name: String, run: () -> Unit) = add(main.label(name.uppercase(), 11f, tone.muted).apply {
                             setPadding(0, main.dp(12), main.dp(20), main.dp(12))
                             setOnClickListener { run() }
                         }, width = WRAP)
-                        action("Kopyahin") { main.copy(content) }
-                        action("Basahin") { main.speakLocally(content) }
-                        action("I-save sa Files") {
-                            main.ask("I-save bilang", "pangalan ng file", "sagot.md") { name ->
+                        action("Copy") { main.copy(content) }
+                        action("Read aloud") { main.speakLocally(content) }
+                        action("Save to files") {
+                            main.ask("Save as", "file name", "reply.md") { name ->
                                 main.background({
                                     val file = Workspace(App.workspace).resolve(name)
-                                    if (file.exists()) throw java.io.IOException("May file nang ganyan ang pangalan")
+                                    if (file.exists()) throw java.io.IOException("A file with that name already exists")
                                     file.parentFile?.mkdirs()
                                     file.writeText(content)
-                                }) { main.toast("Na-save sa Files") }
+                                }) { main.toast("Saved to Files") }
                             }
                         }
                     })
@@ -253,31 +272,30 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
                     detail("Tool: ${function.getString("name")}", function.getString("arguments"))
                 }
             }
-            "tool" -> detail("Resulta", content)
+            "tool" -> detail("Result", content)
         }
     }
 
     /** One quiet line that opens the full text when tapped. */
     private fun detail(title: String, text: String) {
         val preview = text.replace(Regex("\\s+"), " ").take(70)
-        list.add(main.label("$title  $preview", 13f, R.color.muted).apply {
-            background = main.box(R.color.surface, 8, true)
+        list.add(main.label("$title  $preview", 12f, tone.muted).apply {
             setPadding(main.dp(10), main.dp(10), main.dp(10), main.dp(10))
             maxLines = 2
-            setOnClickListener { main.show(TextScreen(main, title, text) { main.open(0) }) }
+            pressable(main.frame(Frame.PLAIN)) { main.show(TextScreen(main, title, text) { main.open(0) }) }
         }, top = 6)
     }
 
     private fun drawApproval(request: ChatSession.Approval) {
-        val card = main.column(14).apply { background = main.box(R.color.surface, 12, true) }
-        card.add(main.label(request.title, 16f, bold = true))
-        card.add(main.label(request.detail.take(4000), 13f).apply { typeface = android.graphics.Typeface.MONOSPACE }, top = 8)
+        val card = main.panel("Approval required") {}
+        card.add(main.label(request.title, 14f, tone.accent), top = 8)
+        card.add(main.label(request.detail.take(4000), 12f), top = 8)
         if (request.detail.length > 4000) {
-            card.add(main.button("Tingnan ang buo") { main.show(TextScreen(main, request.title, request.detail) { main.open(0) }) }, top = 8)
+            card.add(main.button("View all") { main.show(TextScreen(main, request.title, request.detail) { main.open(0) }) }, top = 8)
         }
         val buttons = main.row()
-        buttons.add(main.button("Huwag") { request.answer(false) }, width = 0, weight = 1f)
-        buttons.add(main.button("Payagan", true) { request.answer(true) }, width = 0, weight = 1f, start = 8)
+        buttons.add(main.button("Deny") { request.answer(false) }, width = 0, weight = 1f)
+        buttons.add(main.button("Allow", true) { request.answer(true) }, width = 0, weight = 1f, start = 8)
         card.add(buttons, top = 12)
         list.add(card, top = 12)
     }
@@ -287,14 +305,11 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
 class TextScreen(main: MainActivity, title: String, text: String, private val onBack: () -> Unit) : Screen(main) {
     override val view: View = main.column(12).apply {
         val top = main.row()
-        top.add(main.label(title, 18f, bold = true), width = 0, weight = 1f)
-        top.add(main.button("Kopyahin") { main.copy(text) }, width = WRAP)
+        top.add(main.caps(title), width = 0, weight = 1f)
+        top.add(main.button("Copy") { main.copy(text) }, width = WRAP)
         add(top)
         add(ScrollView(main).apply {
-            addView(main.label(text.take(100_000), 13f).apply {
-                typeface = android.graphics.Typeface.MONOSPACE
-                setTextIsSelectable(true)
-            })
+            addView(main.label(text.take(100_000), 12f).apply { setTextIsSelectable(true) })
         }, top = 8, height = 0, weight = 1f)
     }
 

@@ -1,10 +1,46 @@
 <resources>
-    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">@color/accent</item>
-        <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/surface</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+    <style name="Dialog" />
+    <style name="App" />
+    <style name="Dialog.Amber" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#F2B84B</item>
+        <item name="android:colorBackgroundFloating">#221A10</item>
+        <item name="android:textColorPrimary">#F7EEDF</item>
+        <item name="android:fontFamily">monospace</item>
+    </style>
+    <style name="App.Amber" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#F2B84B</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">#120D07</item>
+        <item name="android:navigationBarColor">#120D07</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:alertDialogTheme">@style/Dialog.Amber</item>
+    </style>
+    <style name="Dialog.Ice" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#7FDBF2</item>
+        <item name="android:colorBackgroundFloating">#13212B</item>
+        <item name="android:textColorPrimary">#E6F1F6</item>
+        <item name="android:fontFamily">monospace</item>
+    </style>
+    <style name="App.Ice" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#7FDBF2</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">#08101B</item>
+        <item name="android:navigationBarColor">#08101B</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:alertDialogTheme">@style/Dialog.Ice</item>
+    </style>
+    <style name="Dialog.Moss" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#8EE59B</item>
+        <item name="android:colorBackgroundFloating">#12221A</item>
+        <item name="android:textColorPrimary">#E5F4EA</item>
+        <item name="android:fontFamily">monospace</item>
+    </style>
+    <style name="App.Moss" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#8EE59B</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">#07110C</item>
+        <item name="android:navigationBarColor">#07110C</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:alertDialogTheme">@style/Dialog.Moss</item>
     </style>
 </resources>

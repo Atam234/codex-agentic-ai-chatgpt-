@@ -24,12 +24,17 @@ abstract class Screen(val main: MainActivity) {
     /** Returns true when the screen handled the back button itself. */
     open fun back() = false
     open fun closed() {}
+    open fun engineChanged() {}
 }
+
+private val TABS = listOf("CHAT", "TASKS", "FILES", "MODELS", "SETUP")
 
 class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private val tabs = mutableListOf<TextView>()
     private var current = 0
+    private val engineChanged: () -> Unit = { refreshStatus(); screen?.engineChanged() }
+    private val status by lazy { label("", 10f) }
     private var screen: Screen? = null
     private val results = mutableMapOf<Int, (Intent?) -> Unit>()
     private val permissions = mutableMapOf<Int, () -> Unit>()
@@ -37,21 +42,37 @@ class MainActivity : Activity() {
     private var tts: TextToSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(tone.style)
         super.onCreate(savedInstanceState)
-        val page = column()
+        val page = column().apply { setBackgroundColor(tone.bg) }
+        val header = row().apply { setPadding(dp(14), dp(10), dp(14), dp(10)) }
+        header.add(icon(R.drawable.ic_note, tone.accent).apply {
+            background = frame(Frame.PLAIN, tone.accent, tone.bg)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }, width = dp(36), height = dp(36))
+        header.add(column().apply {
+            add(caps("Codex Mobile", 15f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+            add(label("AI FIELD TERMINAL / ${packageManager.getPackageInfo(packageName, 0).versionName}", 10f, tone.muted), top = 1)
+        }, width = 0, weight = 1f, start = 12)
+        header.add(status, width = WRAP)
+        page.add(header)
+        page.add(rule(), height = 1)
         content = FrameLayout(this)
         page.add(content, height = 0, weight = 1f)
-        val bar = row().apply { setBackgroundColor(getColor(R.color.surface)) }
-        listOf("Chat", "Gawain", "Files", "Modelo", "Settings").forEachIndexed { i, name ->
-            val tab = label(name, 14f, R.color.muted, true).apply {
+        val bar = row().apply { setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        TABS.forEachIndexed { i, name ->
+            val tab = label("", 11f).apply {
                 gravity = android.view.Gravity.CENTER
-                setOnClickListener { open(i) }
+                setLineSpacing(0f, 1.05f)
+                text = "%02d\n%s".format(i + 1, name)
+                setPadding(0, 0, 0, dp(4))
             }
             tabs += tab
-            bar.add(tab, width = 0, height = dp(56), weight = 1f)
+            bar.add(tab, width = 0, height = dp(52), weight = 1f, start = if (i == 0) 0 else 5)
         }
         page.add(bar)
         setContentView(page)
+        Engine.onChange = engineChanged
         open(savedInstanceState?.getInt("tab") ?: if (Models.installed().isEmpty() && Settings.apiKey.isEmpty() && Settings.baseUrl.isEmpty()) 3 else 0)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
@@ -61,10 +82,29 @@ class MainActivity : Activity() {
         state.putInt("tab", current)
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+    }
+
     override fun onDestroy() {
+        // A newer activity may already be listening.
+        if (Engine.onChange === engineChanged) Engine.onChange = {}
         screen?.closed()
         tts?.shutdown()
         super.onDestroy()
+    }
+
+    /** The dot in the header: whether the chosen AI can answer right now. */
+    fun refreshStatus() {
+        val local = Settings.backend == Backend.LOCAL
+        val ready = Ai.problem(Settings.backend) == null
+        status.text = (if (ready) "● " else "○ ") + (if (local) "LOCAL AI" else "API") + when {
+            ready -> if (local) " ONLINE" else " SET"
+            local && Engine.state == Engine.State.STARTING -> " LOADING"
+            else -> " OFFLINE"
+        }
+        status.setTextColor(if (ready) tone.accent else tone.muted)
     }
 
     fun open(tab: Int) {
@@ -79,7 +119,8 @@ class MainActivity : Activity() {
             }
         )
         tabs.forEachIndexed { i, view ->
-            view.setTextColor(getColor(if (i == tab) R.color.accent else R.color.muted))
+            view.setTextColor(if (i == tab) tone.accent else tone.text)
+            view.pressable(frame(Frame.TAB, if (i == tab) tone.accent else tone.line)) { open(i) }
             view.isSelected = i == tab
         }
     }
@@ -90,6 +131,7 @@ class MainActivity : Activity() {
         screen = next
         content.removeAllViews()
         content.addView(next.view)
+        refreshStatus()
     }
 
     @Deprecated("Deprecated in Java")
@@ -102,24 +144,24 @@ class MainActivity : Activity() {
 
     fun confirm(title: String, message: String, action: String, onYes: () -> Unit) {
         AlertDialog.Builder(this).setTitle(title).setMessage(message)
-            .setPositiveButton(action) { _, _ -> onYes() }.setNegativeButton("Huwag", null).show()
+            .setPositiveButton(action) { _, _ -> onYes() }.setNegativeButton("Cancel", null).show()
     }
 
     fun choose(title: String, items: List<String>, onPick: (Int) -> Unit) {
         AlertDialog.Builder(this).setTitle(title).setItems(items.toTypedArray()) { _, i -> onPick(i) }
-            .setNegativeButton("Isara", null).show()
+            .setNegativeButton("Close", null).show()
     }
 
     fun ask(title: String, hint: String, value: String = "", onDone: (String) -> Unit) {
         val field = input(hint, value)
         val box = column(20).apply { addView(field, LinearLayout.LayoutParams(MATCH, WRAP)) }
         AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setPositiveButton("OK") { _, _ -> onDone(field.text.toString().trim()) }.setNegativeButton("Huwag", null).show()
+            .setPositiveButton("OK") { _, _ -> onDone(field.text.toString().trim()) }.setNegativeButton("Cancel", null).show()
     }
 
     fun copy(text: String) {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Codex Mobile", text))
-        toast("Nakopya")
+        toast("Copied")
     }
 
     /** Runs [work] off the UI thread and reports a failure as a toast. */
@@ -139,7 +181,7 @@ class MainActivity : Activity() {
             startActivityForResult(intent, code)
         } catch (_: android.content.ActivityNotFoundException) {
             results.remove(code)
-            toast("Walang app na kayang gumawa nito sa telepono")
+            toast("No app on this phone can do this")
         }
     }
 
@@ -168,7 +210,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, grants: IntArray) {
         val action = permissions.remove(code) ?: return
-        if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) action() else toast("Kailangan ang permiso sa mikropono")
+        if (grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) action() else toast("Microphone permission is required")
     }
 
     /** Reads text aloud with the phone's own voice, without the internet. */
@@ -184,7 +226,7 @@ class MainActivity : Activity() {
         var engine: TextToSpeech? = null
         engine = TextToSpeech(this) { status ->
             App.ui.post {
-                if (status == TextToSpeech.SUCCESS) { tts = engine; say(engine!!) } else toast("Walang text-to-speech sa telepono")
+                if (status == TextToSpeech.SUCCESS) { tts = engine; say(engine!!) } else toast("This phone has no text-to-speech engine")
             }
         }
     }

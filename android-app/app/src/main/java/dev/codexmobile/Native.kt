@@ -75,7 +75,7 @@ object Native {
                         val text = String(buffer, 0, minOf(n, limit - out.length))
                         out.append(text)
                         onOutput(text)
-                        if (out.length >= limit) out.append("\n… (pinutol ang output)")
+                        if (out.length >= limit) out.append("\n… (output truncated)")
                     }
                 }
             } catch (_: IOException) {
@@ -110,10 +110,10 @@ object Ai {
     /** Reason why the backend cannot be used right now, or null. */
     fun problem(backend: Backend): String? = when {
         backend == Backend.LOCAL && Engine.state != Engine.State.READY ->
-            if (Engine.state == Engine.State.STARTING) "Naglo-load pa ang Local AI. Sandali lang."
-            else "Hindi pa tumatakbo ang Local AI. Buksan ang tab na Modelo at pindutin ang Paandarin."
+            if (Engine.state == Engine.State.STARTING) "Local AI is still loading. Please wait."
+            else "Local AI is not running. Open the Models tab and start a model."
         backend == Backend.API && Settings.apiKey.isEmpty() && Settings.baseUrl.isEmpty() ->
-            "Wala pang API key. Ilagay ito sa Settings."
+            "No API key yet. Add one in the Setup tab."
         else -> null
     }
 
@@ -138,10 +138,10 @@ object Ai {
             } catch (e: IOException) {
                 error = error ?: e.message
             }
-            if (cancel.cancelled) throw AiException("Itinigil.")
+            if (cancel.cancelled) throw AiException("Stopped.")
             val stderr = process.errorStream.bufferedReader().readText().take(500)
             process.waitFor()
-            return done ?: throw AiException(error ?: "Nabigo ang AI client. $stderr")
+            return done ?: throw AiException(error ?: "The AI client failed. $stderr")
         } finally {
             process.destroy()
             cancel.detach(process)
@@ -167,6 +167,7 @@ object Ai {
                 "tool" -> calls += ToolCall(event.getString("id"), event.optString("name"), event.optString("v"))
             }
         }
+        Ops.log("REPLY RECEIVED", "${if (backend == Backend.LOCAL) "Local AI" else Settings.model}, ${done.optLong("tokens")} tokens.")
         return Reply(text.toString(), calls, done.optString("v"), done.optLong("tokens"))
     }
 

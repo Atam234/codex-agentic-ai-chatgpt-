@@ -32,6 +32,19 @@ class App : Application() {
     }
 }
 
+/** What really happened in the app, newest first. */
+object Ops {
+    class Entry(val time: String, val tag: String, val text: String)
+    private val list = ArrayDeque<Entry>()
+
+    @Synchronized fun log(tag: String, text: String) {
+        list.addFirst(Entry(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()), tag, text))
+        if (list.size > 50) list.removeLast()
+    }
+
+    @Synchronized fun recent(count: Int) = list.take(count)
+}
+
 enum class Backend { LOCAL, API }
 
 object Settings {
@@ -44,6 +57,10 @@ object Settings {
     var backend: Backend
         get() = if (prefs.getString("backend", "LOCAL") == "API") Backend.API else Backend.LOCAL
         set(v) = put("backend", v.name)
+    @Volatile private var cached: Palette? = null
+    var palette: Palette
+        get() = cached ?: (Palette.values().find { it.name == prefs.getString("palette", "") } ?: Palette.ICE).also { cached = it }
+        set(v) { cached = v; put("palette", v.name) }
     var baseUrl: String
         get() = prefs.getString("base_url", "")!!
         set(v) = put("base_url", v.trim().trimEnd('/'))

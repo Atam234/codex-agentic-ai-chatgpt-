@@ -20,7 +20,7 @@ class KeepAliveService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(
             1, Notification.Builder(this, "work").setSmallIcon(R.drawable.ic_note)
-                .setContentTitle("Codex Mobile").setContentText("May tumatakbong gawain ng AI")
+                .setContentTitle("Codex Mobile").setContentText("AI work is running")
                 .setContentIntent(open).setOngoing(true).build()
         )
         // Checked only after startForeground(), which Android requires after every start.

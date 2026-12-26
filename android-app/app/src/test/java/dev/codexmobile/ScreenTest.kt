@@ -41,22 +41,24 @@ class ScreenTest {
         return all
     }
 
-    private fun screens(suffix: String) {
+    private fun screens(palette: Palette) {
+        Settings.palette = palette
+        val suffix = if (palette == Palette.ICE) "" else "-${palette.name.lowercase()}"
         val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         File(App.workspace, "src").mkdirs()
-        File(App.workspace, "index.html").writeText("<h1>Kumusta</h1>\n")
+        File(App.workspace, "index.html").writeText("<h1>Hello</h1>\n")
         shoot(main, "models$suffix")
         main.open(0)
         shoot(main, "chat-empty$suffix")
         val chat = Conversation.create()
         fun add(json: String) { chat.messages += JSONObject(json) }
-        add("""{"role":"user","content":"Gumawa ng button sa index.html"}""")
-        add("""{"role":"assistant","content":"Titingnan ko muna ang file.","tool_calls":[{"id":"1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"index.html\"}"}}]}""")
-        add("""{"role":"tool","tool_call_id":"1","content":"1| <h1>Kumusta</h1>"}""")
-        chat.messages += JSONObject().put("role", "assistant").put("content", "## Tapos na\nNagdagdag ako ng **button** sa `index.html`:\n```\n<button>Pindutin</button>\n```\n- Gumagana sa lahat ng browser\n- Walang JavaScript")
+        add("""{"role":"user","content":"Add a button to index.html"}""")
+        add("""{"role":"assistant","content":"I will read the file first.","tool_calls":[{"id":"1","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"index.html\"}"}}]}""")
+        add("""{"role":"tool","tool_call_id":"1","content":"1| <h1>Hello</h1>"}""")
+        chat.messages += JSONObject().put("role", "assistant").put("content", "## Done\nI added a **button** to `index.html`:\n```\n<button>Press me</button>\n```\n- Works in every browser\n- No JavaScript")
         ChatSession.open(chat)
         val shown = shoot(main, "chat$suffix").map { it.text.toString() }
-        assertTrue(shown.any { it.contains("• Gumagana") })
+        assertTrue(shown.any { it.contains("• Works") })
         main.open(1); shoot(main, "tasks$suffix")
         main.open(2); shoot(main, "files$suffix")
         main.open(4); shoot(main, "settings$suffix")
@@ -68,6 +70,7 @@ class ScreenTest {
         ChatSession.open(Conversation.create())
     }
 
-    @Test fun light() = screens("")
-    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun dark() = screens("-dark")
+    @Test fun ice() = screens(Palette.ICE)
+    @Test fun amber() = screens(Palette.AMBER)
+    @Test fun moss() = screens(Palette.MOSS)
 }

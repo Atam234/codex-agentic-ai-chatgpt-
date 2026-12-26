@@ -15,7 +15,7 @@ class Workspace(root: File) {
     fun resolve(path: String): File {
         val file = File(root, path.ifBlank { "." }.removePrefix("/")).canonicalFile
         if (file != root && !file.path.startsWith(root.path + File.separator)) {
-            throw IOException("Nasa labas ng workspace: $path")
+            throw IOException("Outside the workspace: $path")
         }
         return file
     }
@@ -30,13 +30,13 @@ class Workspace(root: File) {
 
     fun list(path: String): String {
         val lines = files(path).map { "${relative(it)} (${it.length()} B)" }.sorted()
-        if (lines.isEmpty()) return "(walang file)"
-        return lines.take(300).joinToString("\n") + if (lines.size > 300) "\n… at ${lines.size - 300} pa" else ""
+        if (lines.isEmpty()) return "(no files)"
+        return lines.take(300).joinToString("\n") + if (lines.size > 300) "\n… and ${lines.size - 300} more" else ""
     }
 
     fun read(path: String, firstLine: Int = 1, limit: Int = 12_000): String {
         val file = resolve(path)
-        if (!file.isFile) throw IOException("Walang ganitong file: $path")
+        if (!file.isFile) throw IOException("No such file: $path")
         if (!isText(file)) throw IOException("Binary file: $path")
         val out = StringBuilder()
         file.useLines { lines ->
@@ -45,7 +45,7 @@ class Workspace(root: File) {
                 if (out.length + line.length > limit) {
                     val cut = out.isEmpty() // a single line longer than the limit
                     if (cut) out.append("${i + 1}| ").append(line, 0, minOf(line.length, limit)).append('\n')
-                    out.append("… (may kasunod; first_line=${if (cut) i + 2 else i + 1})")
+                    out.append("… (more follows; first_line=${if (cut) i + 2 else i + 1})")
                     break
                 }
                 out.append("${i + 1}| ").append(line).append('\n')
@@ -55,7 +55,7 @@ class Workspace(root: File) {
     }
 
     fun search(text: String, path: String = ""): String {
-        if (text.isEmpty()) throw IOException("Walang hinahanap")
+        if (text.isEmpty()) throw IOException("Nothing to search for")
         val hits = mutableListOf<String>()
         for (file in textFiles(path)) {
             file.useLines { lines ->
@@ -66,7 +66,7 @@ class Workspace(root: File) {
             }
             if (hits.size >= 100) break
         }
-        return hits.joinToString("\n").ifEmpty { "(walang nahanap)" }
+        return hits.joinToString("\n").ifEmpty { "(nothing found)" }
     }
 
     /** Text files joined for review by a model without tools, cut to [budget] characters. */
@@ -81,7 +81,7 @@ class Workspace(root: File) {
             }
             out.append("FILE: ${relative(file)}\n").append(read(relative(file), 1, room - 80)).append("\n\n")
         }
-        if (left > 0) out.append("($left file ang hindi kasya at hindi kasama)")
+        if (left > 0) out.append("($left files did not fit and were left out)")
         return out.toString()
     }
 
@@ -102,7 +102,7 @@ class Workspace(root: File) {
                         val n = zip.read(buffer)
                         if (n < 0) break
                         total += n
-                        if (total > 500_000_000) throw IOException("Masyadong malaki ang zip")
+                        if (total > 500_000_000) throw IOException("The zip is too large")
                         out.write(buffer, 0, n)
                     }
                 }

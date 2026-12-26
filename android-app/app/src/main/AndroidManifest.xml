@@ -17,7 +17,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Codex Mobile"
         android:networkSecurityConfig="@xml/network"
-        android:theme="@style/AppTheme">
+        android:theme="@style/App.Ice">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
