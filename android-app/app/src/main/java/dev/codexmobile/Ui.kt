@@ -275,7 +275,7 @@ class ScannerView(context: Context, private val links: List<Pair<String, Boolean
             ink(tone.text, 255, true)
             canvas.drawText(link.first, tx, py - 1 * dp, paint)
             ink(color, 255, true)
-            canvas.drawText(if (link.second) "READY" else "OFFLINE", tx, py + 11 * dp, paint)
+            canvas.drawText(if (link.second) "READY" else if (link.first == "WORKSPACE") "EMPTY" else "OFFLINE", tx, py + 11 * dp, paint)
         }
         ink(tone.line, 255)
         canvas.drawRect(0f, 0f, width - 1f, height - 1f, paint)
