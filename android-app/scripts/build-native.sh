@@ -45,11 +45,14 @@ cp "$target/$rust/release/codex-tools" "$out/libcodex_tools.so"
 
 llama=$work/llama.cpp-$llama_tag
 [ -d "$llama" ] || git clone -q --depth 1 --branch "$llama_tag" https://github.com/ggml-org/llama.cpp "$llama"
+# x86_64 is only for the emulator: stay within the Android x86_64 baseline (SSE4.2).
+simd=()
+[ "$abi" = x86_64 ] && simd=(-DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF)
 cmake -S "$llama" -B "$work/llama-$abi" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-  -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=$march -DGGML_OPENMP=OFF \
+  -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=$march "${simd[@]}" -DGGML_OPENMP=OFF \
   -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_APP=OFF \
   -DLLAMA_USE_PREBUILT_UI=OFF -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -s" > "$work/llama-$abi.log"
 ninja -C "$work/llama-$abi" llama-server | tail -n 1

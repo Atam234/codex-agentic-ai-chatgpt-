@@ -50,6 +50,7 @@ object ChatSession {
         val chat = conversation
         if (chat.title.isEmpty()) chat.title = text.lineSequence().first().take(60)
         chat.messages += JSONObject().put("role", "user").put("content", text)
+        chat.save()
         launch { token ->
             Agent.run(work(chat), Settings.backend, mode, task, skill, Workspace(App.workspace), token, listener(chat, token))
         }

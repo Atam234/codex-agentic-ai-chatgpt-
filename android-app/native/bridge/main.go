@@ -65,7 +65,8 @@ func run(ctx context.Context, in io.Reader, out emitter) error {
 	}
 	if strings.HasPrefix(base, "http://") {
 		// openai-go still sends a key over HTTP to loopback only (llama-server).
-		opts = append(opts, option.WithUnsafeAllowHTTP())
+		// No retries: a slow phone would only start the same long prompt again.
+		opts = append(opts, option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 	}
 	client := openai.NewClient(opts...)
 
