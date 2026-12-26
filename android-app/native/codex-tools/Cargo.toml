@@ -1,0 +1,38 @@
+# Standalone workspace for the Codex tools that run on the phone.
+#
+# The sources come straight from ../../../codex-rs. `codex-exec-server` is
+# replaced by a small local-filesystem shim: the real crate drags in ~1000
+# crates (login, telemetry, sqlite, ...) that a phone-side tool never uses.
+[workspace]
+members = ["exec-server-shim", "shell-command-shim", "apply-patch"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[package]
+name = "codex-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+codex-apply-patch = { path = "apply-patch" }
+codex-file-search = { path = "../../../codex-rs/file-search" }
+codex-exec-server = { path = "exec-server-shim" }
+codex-utils-absolute-path = { path = "../../../codex-rs/utils/absolute-path" }
+codex-utils-path-uri = { path = "../../../codex-rs/utils/path-uri" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+strip = true
+panic = "abort"

@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+native/out/
+native/codex-tools/target/
+*.apk
+*.jks
+.kotlin/

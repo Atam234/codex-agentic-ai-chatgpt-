@@ -1,0 +1,28 @@
+# Same sources as codex-rs/apply-patch, built against the filesystem shim.
+[package]
+name = "codex-apply-patch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "codex_apply_patch"
+path = "../../../../codex-rs/apply-patch/src/lib.rs"
+doctest = false
+
+[dependencies]
+anyhow = "1"
+codex-exec-server = { path = "../exec-server-shim" }
+codex-shell-command = { path = "../shell-command-shim" }
+codex-utils-absolute-path = { path = "../../../../codex-rs/utils/absolute-path" }
+codex-utils-path-uri = { path = "../../../../codex-rs/utils/path-uri" }
+similar = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt"] }
+tree-sitter = "0.25.10"
+tree-sitter-bash = "0.25"
+
+[dev-dependencies]
+assert_matches = "1"
+pretty_assertions = "1"
+tempfile = "3"

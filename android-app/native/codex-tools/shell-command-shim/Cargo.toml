@@ -1,0 +1,19 @@
+# Only the bash parser module of codex-rs/shell-command (all apply-patch needs).
+[package]
+name = "codex-shell-command"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+tree-sitter = "0.25.10"
+tree-sitter-bash = "0.25"
+serde = { version = "1", features = ["derive"] }
+which = "8"
+libc = "0.2.182"
+
+[dev-dependencies]
+pretty_assertions = "1"
