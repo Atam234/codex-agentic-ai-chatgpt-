@@ -17,6 +17,7 @@ data class Memory(val text: String = "", val covered: Int = 0)
  * - microsoft/LLMLingua (MIT): sentence budget with priority bonus, BM25 ranking
  * - NirDiamant/Agent_Memory_Techniques (Apache-2.0): salience score, recall of evicted messages
  * - wilbeibi/catchup (MIT): head and tail clamp that keeps the searched word, excerpt window
+ * - iota-uz/context (MIT): pruning of repeated and old tool results, errors are kept
  * - Swarno1996/Handoff-pill (MIT): the handoff file
  */
 object ContextWindow {
@@ -102,6 +103,37 @@ object ContextWindow {
             }
         }
         return copy
+    }
+
+    // endregion
+    // region tool results (iota-uz/context: deduplicateBlocks, pruneToolOutputs)
+
+    private const val KEEP_PER_TOOL = 3
+
+    private fun failed(result: String) = result.startsWith("Error") || Regex("^exit code (?!0\\b)").containsMatchIn(result)
+
+    /**
+     * Replaces repeated results and all but the last few of each tool with a short note. A result cannot
+     * simply be removed, because servers reject a call without one. The newest copy stays, not the first
+     * as in the original: the first is the next to leave the window.
+     */
+    fun prune(messages: List<JSONObject>): List<JSONObject> {
+        val calls = HashMap<String, JSONObject>()
+        for (m in messages) m.optJSONArray("tool_calls")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { calls[it.getString("id")] = it.getJSONObject("function") } }
+        val seen = HashSet<String>()
+        val kept = HashMap<String, Int>()
+        return messages.asReversed().map { m ->
+            val content = m.optString("content")
+            val call = if (role(m) == "tool") calls[m.optString("tool_call_id")] else null
+            if (call == null || failed(content)) return@map m
+            val name = call.getString("name")
+            val note = when {
+                !seen.add("$name ${call.getString("arguments")} $content") -> "[Same as a later $name result]"
+                kept.merge(name, 1, Int::plus)!! > KEEP_PER_TOOL -> "[Old $name result left out. Call the tool again if you need it.]"
+                else -> return@map m
+            }
+            if (content.length <= note.length) m else JSONObject(m.toString()).put("content", note)
+        }.asReversed()
     }
 
     // endregion
@@ -216,12 +248,14 @@ object ContextWindow {
                 .forEachIndexed { i, part -> if (seen.add(part)) lines += Line(who, part.take(400), i == 0 && who == "User", lines.size) }
         }
         memory.lines().forEach { line ->
-            val who = Regex("^(User|Assistant|Files): (.*)").find(line)
+            val who = Regex("^(User|Assistant|Files|Errors): (.*)").find(line)
             if (who != null) add(who.groupValues[1], who.groupValues[2]) else add("", line)
         }
         val files = LinkedHashSet<String>()
         for (message in messages) {
-            if (role(message) != "tool") add(speaker(message), message.optString("content"))
+            val content = message.optString("content")
+            if (role(message) != "tool") add(speaker(message), content)
+            else if (failed(content)) add("Errors", content.replace(Regex("\\s+"), " ").take(160)) // so that it is not tried again
             val calls = message.optJSONArray("tool_calls") ?: continue
             for (i in 0 until calls.length()) {
                 val function = calls.getJSONObject(i).getJSONObject("function")
@@ -309,16 +343,17 @@ object ContextWindow {
         var memory = start
         fun left() = room - if (memory.text.isEmpty()) 0 else minOf(forMemory, tokens(memory.text, backend)) + tokens(NOTES, backend)
         var list = recent(history, memory.covered)
+        if (tokens(list, backend) > left()) list = prune(list)
         if (tokens(list, backend) > left()) list = clampOld(list, room, backend)
         if (tokens(list, backend) > left()) {
-            val open = clampOld(history, room, backend).drop(memory.covered)
+            val open = clampOld(prune(history), room, backend).drop(memory.covered)
             val cut = memory.covered + cutoff(open, room / 2, backend)
             if (cut > memory.covered) {
                 onCompact()
                 memory = Memory(fold(memory.text, history.subList(memory.covered, cut), forMemory, backend, cancel), cut)
                 Ops.log("HISTORY COMPACTED", "$cut of ${history.size} messages are now a summary.")
             }
-            list = clampOld(recent(history, memory.covered), room, backend)
+            list = clampOld(prune(recent(history, memory.covered)), room, backend)
         }
         list = fit(list, left(), backend)
 

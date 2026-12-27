@@ -113,6 +113,20 @@ class ContextTest {
         assertEquals("short", ContextWindow.clamp("short", 100))
     }
 
+    @Test fun pruneKeepsNewestResultsAndErrors() {
+        val list = mutableListOf(message("user", "go"))
+        fun step(id: Int, path: String, content: String) { list += call("$id", JSONObject().put("path", path)); list += result("$id", content) }
+        val big = "data ".repeat(50)
+        step(0, "bad", "Error: No such file: $big"); step(1, "a", big); step(2, "a", big); step(3, "b", big); step(4, "c", big); step(5, "d", big)
+        val out = ContextWindow.prune(list).filter { it.getString("role") == "tool" }.map { it.getString("content") }
+        assertTrue(out[0].startsWith("Error: No such file"))
+        assertTrue(out[1], out[1].startsWith("[Same as a later")) // the same file read twice
+        assertTrue(out[2], out[2].startsWith("[Old write_file result"))
+        assertEquals(List(3) { big }, out.drop(3))
+        assertEquals(list.map { it.optString("tool_call_id") }, ContextWindow.prune(list).map { it.optString("tool_call_id") })
+        assertTrue("Errors: Error: No such file" in ContextWindow.extract("", list, 400, Backend.LOCAL))
+    }
+
     @Test fun bm25RanksTheRareWord() {
         val scores = ContextWindow.bm25(listOf("the cat sat", "the dog ran", "the bird flew", "the zebra slept"), "the zebra")
         assertEquals(3, scores.indexOf(scores.max()))
