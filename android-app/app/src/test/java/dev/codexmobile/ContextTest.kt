@@ -142,8 +142,8 @@ class ContextTest {
     }
 
     @Test fun apiWritesTheSummaryAndLearnsTokenCounts() {
-        Settings.apiWindow = 4096
         useServer(reply("The user plans a trip."), reply("Done", prompt = 5000))
+        Settings.apiWindow = 4096 // kept per provider, so after the server is set
         val history = (longChat(40) + message("user", "Continue")).toMutableList()
         val record = Record()
         val before = ContextWindow.tokens("x".repeat(4000), Backend.API)
@@ -158,9 +158,9 @@ class ContextTest {
     }
 
     @Test fun overflowIsRetriedWithLessAndFailedSummaryFallsBack() {
-        Settings.apiWindow = 4096
         val error = { code: Int, text: String -> MockResponse().setResponseCode(code).setBody("""{"error":{"message":"$text"}}""") }
         useServer(error(400, "bad summary"), error(400, "This model's maximum context length is 1000 tokens"), reply("Shorter"), reply("Done"))
+        Settings.apiWindow = 4096 // kept per provider, so after the server is set
         val history = (longChat(40) + message("user", "Continue")).toMutableList()
         val record = Record()
         Agent.run(history, Backend.API, Mode.CHAT, null, null, Workspace(App.workspace), Cancel(), record)

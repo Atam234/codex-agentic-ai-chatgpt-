@@ -1,12 +1,12 @@
 # Codex Mobile
 
-Android app for AI chat, a coding agent and security review, using **Local AI** (on the phone, offline) or the **OpenAI API**. Made for the Vivo Y12s: Android 11, Helio P35 (Cortex-A53), 3 GB RAM, 720×1600. Works from Android 9.
+Android app for AI chat, a coding agent and security review, using **Local AI** (on the phone, offline) or **online AI** (OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, Hugging Face, or your own server). Made for the Vivo Y12s: Android 11, Helio P35 (Cortex-A53), 3 GB RAM, 720×1600. Works from Android 9.
 
 ## How to use
 
 1. Install `app-arm64-v8a-release.apk` and allow "Install unknown apps".
 2. **Local AI:** *Models* tab → download Qwen2.5 0.5B → tap it → *Start*.
-3. **API:** *Setup* tab → enter the API key → *Save settings*. In *Chat*, tap *API*.
+3. **Online AI:** *Setup* tab → *Provider* → *Get a key* → paste it → *Choose a model*. In *Chat*, tap *API*. OpenRouter, Gemini and Groq have free tiers. *Menu* → *Change AI model* switches between everything that is set up.
 
 | Feature | Local AI | API |
 | --- | --- | --- |
@@ -19,6 +19,12 @@ Android app for AI chat, a coding agent and security review, using **Local AI** 
 | Create images | no | yes |
 
 The Agent asks before every file change and shell command. The look has three palettes (Amber, Ice, Moss), chosen in *Setup*.
+
+## Servers
+
+The app has no server of its own. Local AI runs `llama-server` inside the phone, reachable only from the phone. Online AI talks straight from the phone to the chosen provider, with your key. Each provider keeps its own key and model (`Providers.kt`). Images, OpenAI voice and transcription need OpenAI or a custom server.
+
+Downloadable models keep the licence of their maker: Gemma (Gemma Terms), Llama (Llama 3.2 Community License), LFM2.5 (LFM Open License), the others Apache-2.0.
 
 ## Context window and history
 

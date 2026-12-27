@@ -76,6 +76,24 @@ func TestChatStreamsTextAndTools(t *testing.T) {
 	}
 }
 
+func TestSignatureGoesBothWays(t *testing.T) {
+	var body []byte
+	stream := sse(`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c","extra_content":{"google":{"thought_signature":"out"}},"function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
+	events, err := call(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		stream(w, r)
+	}, strings.Replace(chatReq, `"id":"a",`, `"id":"a","extra_content":{"google":{"thought_signature":"in"}},`, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"thought_signature":"in"`) {
+		t.Fatalf("signature not sent: %s", body)
+	}
+	if string(events[0].Extra) != `{"google":{"thought_signature":"out"}}` {
+		t.Fatalf("signature not received: %+v", events[0])
+	}
+}
+
 func TestAPIErrorIsReadable(t *testing.T) {
 	_, err := call(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

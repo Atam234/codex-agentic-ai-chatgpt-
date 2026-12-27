@@ -152,6 +152,38 @@ class CoreTest {
             JSONObject(List(4) { server.takeRequest() }.last().body.readUtf8()).getJSONArray("messages").let { m -> List(m.length()) { m.getJSONObject(it).getString("role") } })
     }
 
+    @Test fun eachProviderKeepsItsOwnModelAndIsOnlySentItsOwnFields() {
+        val prefs = App.app.getSharedPreferences("settings", 0)
+        prefs.edit().clear().putString("model", "gpt-old").putString("base_url", "http://192.168.1.5:11434/v1").commit()
+        Settings.init(App.app)
+        assertEquals(Provider.CUSTOM, Settings.provider)
+        assertEquals("gpt-old", Settings.model)
+        Settings.provider = Provider.GROQ
+        assertEquals("https://api.groq.com/openai/v1", Settings.baseUrl)
+        assertEquals("", Settings.model)
+        assertTrue(Ai.problem(Backend.API)!!.contains("Groq"))
+        Settings.model = "fast"
+        Settings.provider = Provider.CUSTOM
+        assertEquals("http://192.168.1.5:11434/v1" to "gpt-old", Settings.baseUrl to Settings.model)
+        assertEquals("fast", Settings.modelOf(Provider.GROQ))
+
+        prefs.edit().clear().putString("api_key", "x").commit()
+        Settings.init(App.app)
+        assertEquals(Provider.OPENAI, Settings.provider)
+        assertTrue(Settings.hasKey(Provider.OPENAI) && !Settings.hasKey(Provider.OPENROUTER))
+        prefs.edit().clear().commit()
+        Settings.init(App.app)
+        assertEquals(Provider.OPENROUTER to "openrouter/free", Settings.provider to Settings.model)
+        assertEquals(listOf("openrouter/free", "z:free", "a/paid"), Provider.sort(listOf("a/paid", "z:free", "openrouter/free")))
+
+        val history = JSONArray("""[{"role":"assistant","tool_calls":[{"id":"1","extra_content":{"google":{}}},{"id":"2"}]},{"role":"assistant","tool_calls":[{"id":"3"}]}]""")
+        assertFalse("extra_content" in Ai.signed(history, Backend.API).toString())
+        Settings.provider = Provider.GEMINI
+        val sent = Ai.signed(history, Backend.API)
+        assertTrue("skip_thought" in sent.getJSONObject(1).toString() && "skip_thought" !in sent.getJSONObject(0).toString())
+        assertTrue(Ai.mediaProblem()!!.contains("OpenAI"))
+    }
+
     @Test fun cancelStopsARequest() {
         useHostPrograms()
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))

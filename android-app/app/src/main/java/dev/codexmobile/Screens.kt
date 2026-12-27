@@ -19,15 +19,16 @@ fun MainActivity.page(kicker: String, title: String, build: LinearLayout.() -> U
 }
 
 class TasksScreen(main: MainActivity) : Screen(main) {
-    private class Slot(val icon: Int, val title: String, val note: String, val needs: Backend?, val run: () -> Unit)
+    private class Slot(val icon: Int, val title: String, val note: String, val needs: Backend?, val media: Boolean = false, val run: () -> Unit)
 
     private val slots = listOf(R.drawable.ic_review, R.drawable.ic_adversarial, R.drawable.ic_security, R.drawable.ic_threat)
         .zip(Task.values()) { icon, task -> Slot(icon, task.title, task.note, Settings.backend) { start(task) } } + listOf(
-        Slot(R.drawable.ic_image, "Image", "Create a picture from a description. Uses the API.", Backend.API) { main.show(ImageScreen(main)) },
+        Slot(R.drawable.ic_image, "Image", "Create a picture from a description. Needs OpenAI.", Backend.API, media = true) { main.show(ImageScreen(main)) },
         Slot(R.drawable.ic_speech, "Speech", "Turn text into audio with the phone or the API.", null) { main.show(SpeechScreen(main)) },
         Slot(R.drawable.ic_skills, "Skills", "Browse ${Skills.all.size} instruction sets for the AI.", null) { main.show(SkillsScreen(main)) },
         Slot(R.drawable.ic_cli, "OpenAI CLI", "Run the full OpenAI command line against either AI.", null) { main.show(CliScreen(main)) },
     )
+    private fun problem(slot: Slot) = if (slot.media) Ai.mediaProblem() else slot.needs?.let(Ai::problem)
     private var selected = 0
     private val body = main.column()
     override val view = main.page("Workspace / ${if (Settings.backend == Backend.LOCAL) "Local AI" else "API"}", "Pick a task.") { add(body, top = 14) }
@@ -38,14 +39,14 @@ class TasksScreen(main: MainActivity) : Screen(main) {
 
     private fun draw() {
         body.removeAllViews()
-        val open = slots.count { it.needs == null || Ai.problem(it.needs) == null }
+        val open = slots.count { problem(it) == null }
         body.add(main.panel("Task manifest", "$open / ${slots.size} ready") {
             slots.chunked(4).forEachIndexed { r, line ->
                 val row = main.row()
                 line.forEachIndexed { c, slot ->
                     val index = r * 4 + c
                     val on = index == selected
-                    val locked = slot.needs != null && Ai.problem(slot.needs) != null
+                    val locked = problem(slot) != null
                     row.add(main.column().apply {
                         gravity = android.view.Gravity.CENTER
                         add(main.icon(slot.icon, if (locked) tone.muted else tone.text), width = main.dp(28), height = main.dp(28))
@@ -58,7 +59,7 @@ class TasksScreen(main: MainActivity) : Screen(main) {
                 add(row, top = if (r == 0) 12 else 8)
             }
             val slot = slots[selected]
-            val problem = slot.needs?.let(Ai::problem)
+            val problem = problem(slot)
             val detail = main.row()
             detail.add(main.icon(slot.icon), width = main.dp(28), height = main.dp(28))
             detail.add(main.column().apply {
@@ -181,7 +182,7 @@ class ImageScreen(main: MainActivity) : Screen(main) {
     private fun create() {
         val text = prompt.text.toString().trim()
         if (text.isEmpty()) return main.toast("Enter a description first")
-        Ai.problem(Backend.API)?.let { return main.toast(it) }
+        Ai.mediaProblem()?.let { return main.toast(it) }
         val token = Cancel()
         cancel = token
         go.text = "Stop"
@@ -238,7 +239,7 @@ class SpeechScreen(main: MainActivity) : Screen(main) {
 
     private fun create() {
         if (cancel != null || text.text.isBlank()) return
-        Ai.problem(Backend.API)?.let { return main.toast(it) }
+        Ai.mediaProblem()?.let { return main.toast(it) }
         val token = Cancel()
         cancel = token
         status.text = "Creating the audio…"
@@ -439,6 +440,50 @@ class EditorScreen(main: MainActivity, private val path: String) : Screen(main) 
     }
 }
 
+fun MainActivity.startModel(file: File, started: () -> Unit) {
+    val go = {
+        Models.message = ""
+        Settings.backend = Backend.LOCAL
+        if (Engine.model != file || Engine.state != Engine.State.READY) App.pool.execute { Engine.start(file) }
+        started()
+    }
+    val total = Engine.ram().second
+    if (file.length() > total * 45 / 100) {
+        confirm("Large for this phone", "The phone may slow down or freeze. It has ${Models.size(total)} of RAM.", "Start anyway", go)
+    } else go()
+}
+
+/** Loads the provider's current model list and lets the user search it. */
+fun MainActivity.pickModel(done: () -> Unit) {
+    toast("Loading the ${Settings.provider.title} models…")
+    background({ Ai.models(Backend.API) }) { all ->
+        if (all.isEmpty()) return@background toast("The server listed no models. Type the name in the Setup tab.")
+        val search = input("Search ${all.size} models")
+        var shown = all
+        val names = android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
+        val list = android.widget.ListView(this).apply { adapter = names }
+        fun draw() {
+            shown = all.filter { it.contains(search.text.toString().trim(), true) }
+            names.clear()
+            names.addAll(shown.map { if (Provider.isFree(it)) "$it  FREE" else it })
+        }
+        draw()
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = draw()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val box = column(16).apply { add(search); add(list, top = 8, height = dp(360)) }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("${Settings.provider.title} models").setView(box).setNegativeButton("Close", null).show()
+        list.setOnItemClickListener { _, _, i, _ ->
+            Settings.model = shown[i]
+            ContextWindow.reset()
+            dialog.dismiss()
+            done()
+        }
+    }
+}
+
 class ModelsScreen(main: MainActivity) : Screen(main) {
     private val body = main.column()
     private val progress = main.column()
@@ -543,13 +588,7 @@ class ModelsScreen(main: MainActivity) : Screen(main) {
         }
     }
 
-    private fun start(file: File) {
-        val go = { Models.message = ""; Settings.backend = Backend.LOCAL; App.pool.execute { Engine.start(file) }; Unit }
-        val total = Engine.ram().second
-        if (file.length() > total * 45 / 100) {
-            main.confirm("Large for this phone", "The phone may slow down or freeze. It has ${Models.size(total)} of RAM.", "Start anyway", go)
-        } else go()
-    }
+    private fun start(file: File) = main.startModel(file) {}
 
     private fun delete(file: File) {
         if (Engine.model == file && Engine.state in listOf(Engine.State.READY, Engine.State.STARTING)) return main.toast("Stop the model first")
@@ -558,9 +597,9 @@ class ModelsScreen(main: MainActivity) : Screen(main) {
 }
 
 class SettingsScreen(main: MainActivity) : Screen(main) {
-    private val key = main.input(if (Settings.apiKey.isEmpty()) "sk-…" else "Key saved. Type to replace it", secret = true)
-    private val url = main.input("https://api.openai.com/v1", Settings.baseUrl)
-    private val model = main.input("Model", Settings.model)
+    private val key = main.input(if (Settings.apiKey.isEmpty()) "Paste your key" else "Key saved. Type to replace it", secret = true)
+    private val url = main.input("https://", Settings.customUrl)
+    private val model = main.input("Pick one below", Settings.model)
     private val image = main.input("Model", Settings.imageModel)
     private val speech = main.input("Model", Settings.speechModel)
     private val transcribe = main.input("Model", Settings.transcribeModel)
@@ -586,19 +625,35 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
             }
             add(row, top = 12)
         }, top = 14)
-        add(main.panel("API link", if (Settings.apiKey.isEmpty()) "no key" else "key saved") {
-            field("API key", key, "Encrypted on this phone. Sent only to the server below.")
-            if (Settings.apiKey.isNotEmpty()) add(main.button("Remove key") { Settings.apiKey = ""; main.open(4) }, top = 8)
-            field("Base URL", url, "Leave empty for OpenAI. Any OpenAI-compatible server works, or Ollama on Wi-Fi without a key: http://192.168.x.x:11434/v1")
+        val provider = Settings.provider
+        add(main.panel("Online AI", if (Settings.apiKey.isEmpty()) "no key" else "key saved") {
+            add(main.button("Provider: ${provider.title}") {
+                val all = Provider.values()
+                main.choose("Provider", all.map { it.title + if (Settings.hasKey(it)) "  (key saved)" else "" }) { pick ->
+                    if (all[pick] == provider || !save()) return@choose
+                    Settings.provider = all[pick]
+                    main.open(4)
+                }
+            }, top = 12)
+            add(main.label(provider.note, 12f, tone.muted), top = 6)
+            if (provider == Provider.CUSTOM) field("Server address", url, "For Ollama, no key is needed: http://192.168.x.x:11434/v1")
+            field("API key", key, "Encrypted on this phone. Sent only to ${if (provider == Provider.CUSTOM) "the server above" else provider.title}.")
+            if (provider.keyPage.isNotEmpty() || Settings.apiKey.isNotEmpty()) {
+                val row = main.row()
+                if (provider.keyPage.isNotEmpty()) row.add(main.button("Get a key") {
+                    try { main.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(provider.keyPage))) }
+                    catch (_: android.content.ActivityNotFoundException) { main.toast("Open ${provider.keyPage} in a browser") }
+                }, width = 0, weight = 1f)
+                if (Settings.apiKey.isNotEmpty()) row.add(main.button("Remove key") { Settings.apiKey = ""; main.open(4) }, width = 0, weight = 1f, start = if (row.childCount == 0) 0 else 8)
+                add(row, top = 8)
+            }
             field("Chat model", model)
-            add(main.button("Fetch model list") {
-                if (!save()) return@button
-                Ai.problem(Backend.API)?.let { return@button main.toast(it) }
-                main.background({ Ai.models(Backend.API) }) { list -> main.choose("Models", list) { model.setText(list[it]); save() } }
-            }, top = 8)
-            field("Image model", image)
-            field("Speech model", speech)
-            field("Transcription model", transcribe)
+            add(main.button("Choose a model", true) { if (save()) main.pickModel { main.open(4) } }, top = 8)
+            if (provider.media) {
+                field("Image model", image)
+                field("Speech model", speech)
+                field("Transcription model", transcribe)
+            } else add(main.label("Free services may log your chats or use them for training. Do not send private data.", 11f, tone.muted), top = 10)
         }, top = 12)
         add(main.panel("History", "context window") {
             field("API history in tokens", window, "4096 to 1000000. Lower costs less. For Ollama, use its context size.")
@@ -628,7 +683,7 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
         val newUrl = url.text.toString().trim()
         val typedKey = key.text.toString().trim()
         val apply = {
-            Settings.baseUrl = newUrl
+            if (Settings.provider == Provider.CUSTOM) Settings.baseUrl = newUrl
             Settings.model = model.text.toString()
             ContextWindow.reset()
             Settings.imageModel = image.text.toString()
@@ -639,7 +694,7 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
             threads.text.toString().toIntOrNull()?.let { Settings.threads = it }
         }
         // A saved key belongs to the server it was entered for.
-        if (newUrl.trimEnd('/') != Settings.baseUrl && typedKey.isEmpty() && Settings.apiKey.isNotEmpty()) {
+        if (Settings.provider == Provider.CUSTOM && newUrl.trimEnd('/') != Settings.baseUrl && typedKey.isEmpty() && Settings.apiKey.isNotEmpty()) {
             main.confirm("Change server?", "The saved API key will be removed so it is not sent to the new server. Enter a key again if you need one.", "Change") {
                 Settings.apiKey = ""
                 apply()

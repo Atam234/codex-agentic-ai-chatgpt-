@@ -30,13 +30,14 @@ type request struct {
 }
 
 type event struct {
-	Type   string   `json:"t"`
-	Value  string   `json:"v,omitempty"`
-	ID     string   `json:"id,omitempty"`
-	Name   string   `json:"name,omitempty"`
-	Tokens int64    `json:"tokens,omitempty"`
-	Prompt int64    `json:"prompt,omitempty"`
-	List   []string `json:"list,omitempty"`
+	Type   string          `json:"t"`
+	Value  string          `json:"v,omitempty"`
+	ID     string          `json:"id,omitempty"`
+	Name   string          `json:"name,omitempty"`
+	Tokens int64           `json:"tokens,omitempty"`
+	Prompt int64           `json:"prompt,omitempty"`
+	List   []string        `json:"list,omitempty"`
+	Extra  json.RawMessage `json:"extra,omitempty"`
 }
 
 type emitter struct{ enc *json.Encoder }
@@ -116,12 +117,34 @@ func chat(ctx context.Context, client openai.Client, req request, out emitter) e
 	if err := json.Unmarshal(req.Body, &params); err != nil {
 		return fmt.Errorf("bad chat body: %w", err)
 	}
-	type call struct{ id, name, args string }
+	type call struct {
+		id, name, args string
+		extra          json.RawMessage
+	}
 	var calls []call
 	var finish string
 	var tokens, prompt int64
 
-	stream := client.Chat.Completions.NewStreaming(ctx, params)
+	// openai-go drops fields it does not know, so the signatures are put back into the finished request.
+	var raw struct {
+		Messages []struct {
+			ToolCalls []struct {
+				Extra json.RawMessage `json:"extra_content"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(req.Body, &raw); err != nil {
+		return fmt.Errorf("bad chat body: %w", err)
+	}
+	var opts []option.RequestOption
+	for i, m := range raw.Messages {
+		for j, c := range m.ToolCalls {
+			if c.Extra != nil {
+				opts = append(opts, option.WithJSONSet(fmt.Sprintf("messages.%d.tool_calls.%d.extra_content", i, j), c.Extra))
+			}
+		}
+	}
+	stream := client.Chat.Completions.NewStreaming(ctx, params, opts...)
 	defer stream.Close()
 	for stream.Next() {
 		chunk := stream.Current()
@@ -156,6 +179,10 @@ func chat(ctx context.Context, client openai.Client, req request, out emitter) e
 			if tc.ID != "" {
 				calls[i].id = tc.ID
 			}
+			// Gemini signs its calls and rejects the next request if the signature is missing.
+			if field, ok := tc.JSON.ExtraFields["extra_content"]; ok {
+				calls[i].extra = json.RawMessage(field.Raw())
+			}
 			calls[i].name += tc.Function.Name
 			calls[i].args += tc.Function.Arguments
 		}
@@ -167,7 +194,7 @@ func chat(ctx context.Context, client openai.Client, req request, out emitter) e
 		if c.id == "" {
 			c.id = fmt.Sprintf("call_%d", i)
 		}
-		out.send(event{Type: "tool", ID: c.id, Name: c.name, Value: c.args})
+		out.send(event{Type: "tool", ID: c.id, Name: c.name, Value: c.args, Extra: c.extra})
 	}
 	out.send(event{Type: "done", Value: finish, Tokens: tokens, Prompt: prompt})
 	return nil

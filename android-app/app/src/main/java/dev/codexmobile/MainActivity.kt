@@ -73,7 +73,7 @@ class MainActivity : Activity() {
         page.add(bar)
         setContentView(page)
         Engine.onChange = engineChanged
-        open(savedInstanceState?.getInt("tab") ?: if (Models.installed().isEmpty() && Settings.apiKey.isEmpty() && Settings.baseUrl.isEmpty()) 3 else 0)
+        open(savedInstanceState?.getInt("tab") ?: if (Models.installed().isEmpty() && Ai.problem(Backend.API) != null) 3 else 0)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 

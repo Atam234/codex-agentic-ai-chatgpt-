@@ -149,7 +149,7 @@ object Agent {
             if (reply.text.isNotEmpty() || reply.tools.isEmpty()) message.put("content", reply.text)
             if (reply.tools.isNotEmpty()) message.put("tool_calls", JSONArray(reply.tools.map {
                 JSONObject().put("id", it.id).put("type", "function")
-                    .put("function", JSONObject().put("name", it.name).put("arguments", it.arguments))
+                    .put("function", JSONObject().put("name", it.name).put("arguments", it.arguments)).putOpt("extra_content", it.extra)
             }))
             history += message
             listener.onMessage(message)
@@ -206,7 +206,7 @@ object Agent {
     }
 
     /** How servers say that a request is longer than the context. */
-    private val OVERFLOW = Regex("context[_ ]length|exceeds? the (available )?context|maximum context|context window|prompt is too long", RegexOption.IGNORE_CASE)
+    private val OVERFLOW = Regex("context[_ ]length|exceeds? the (available )?context|maximum context|context window|prompt is too long|request too large", RegexOption.IGNORE_CASE)
     private const val DENIED = "The user declined this action. Ask what they want instead."
 
     fun findFile(query: String, workspace: Workspace, cancel: Cancel): String =

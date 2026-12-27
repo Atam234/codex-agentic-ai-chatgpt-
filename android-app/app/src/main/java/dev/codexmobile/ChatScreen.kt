@@ -88,27 +88,49 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
 
     private fun menu() {
         val items = listOf(
-            "New conversation", "Past conversations", "Search history", "Context window", "Hand off to a new chat", "Load a handoff file",
+            "Change AI model", "New conversation", "Past conversations", "Search history", "Context window", "Hand off to a new chat", "Load a handoff file",
             "Choose a skill", "Delete this conversation",
         )
         main.choose("Menu", items) { pick ->
-            if (ChatSession.running && pick != 6) return@choose main.toast("Stop the running reply first.")
+            if (ChatSession.running && pick != 7) return@choose main.toast("Stop the running reply first.")
             when (pick) {
-                0 -> ChatSession.open(Conversation.create())
-                1 -> {
+                0 -> changeModel()
+                1 -> ChatSession.open(Conversation.create())
+                2 -> {
                     val chats = Conversation.files().take(100).mapNotNull { runCatching { Conversation.load(it) }.getOrNull() }
                     if (chats.isEmpty()) main.toast("No saved conversations yet") else
                         main.choose("Conversations", chats.map { it.title }) { ChatSession.open(chats[it]) }
                 }
-                2 -> searchHistory(main)
-                3 -> main.show(ContextScreen(main))
-                4 -> handOff(main)
-                5 -> loadPill(main)
-                6 -> main.show(SkillsScreen(main))
-                7 -> main.confirm("Delete conversation?", ChatSession.conversation.title, "Delete") {
+                3 -> searchHistory(main)
+                4 -> main.show(ContextScreen(main))
+                5 -> handOff(main)
+                6 -> loadPill(main)
+                7 -> main.show(SkillsScreen(main))
+                8 -> main.confirm("Delete conversation?", ChatSession.conversation.title, "Delete") {
                     ChatSession.conversation.file.delete()
                     ChatSession.open(Conversation.create())
                 }
+            }
+        }
+    }
+
+    /** Every AI that is ready to use: models on the phone, and providers with a key. */
+    private fun changeModel() {
+        val local = Models.installed()
+        val online = Provider.values().filter { if (it == Provider.CUSTOM) Settings.customUrl.isNotEmpty() else Settings.hasKey(it) }
+        val items = local.map { "On this phone: ${it.name.removeSuffix(".gguf")}" } + online.map { "${it.title}: ${Settings.modelOf(it).ifEmpty { "choose a model" }}" } +
+            listOf("Download a free model", "Set up an online AI")
+        main.choose("AI model", items) { pick ->
+            when {
+                pick < local.size -> main.startModel(local[pick]) { drawChips(); main.refreshStatus(); messagesChanged() }
+                pick < local.size + online.size -> {
+                    Settings.provider = online[pick - local.size]
+                    Settings.backend = Backend.API
+                    main.open(0)
+                    main.pickModel { main.open(0) }
+                }
+                pick == items.size - 2 -> main.open(3)
+                else -> main.open(4)
             }
         }
     }
@@ -136,7 +158,7 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
             }
             return
         }
-        Ai.problem(Backend.API)?.let { return main.toast(it) }
+        Ai.mediaProblem()?.let { return main.toast(it) }
         main.withMicrophone {
             val file = File(main.cacheDir, "voice.m4a")
             @Suppress("DEPRECATION")
@@ -251,7 +273,7 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
         val api = Ai.problem(Backend.API) == null
         val files = App.workspace.walkTopDown().filter { it.isFile }.take(1000).count()
         val links = listOf("LOCAL AI" to (Engine.state == Engine.State.READY), "API" to api, "WORKSPACE" to (files > 0))
-        list.add(main.label("FIELD CONSOLE / ${if (Settings.backend == Backend.LOCAL) "LOCAL AI" else Settings.model.uppercase()}", 11f, tone.muted), top = 8)
+        list.add(main.label("FIELD CONSOLE / ${if (Settings.backend == Backend.LOCAL) "LOCAL AI" else "${Settings.provider.title} / ${Settings.model}".uppercase()}", 11f, tone.muted), top = 8)
         list.add(main.headline("What should we build?"), top = 4)
         list.add(main.panel("Link scanner", "${links.count { it.second }} / 3 ready") {
             add(ScannerView(main, links), top = 12, height = main.dp(190))
@@ -260,7 +282,13 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
             stats.add(main.stat("Context", "%,d".format(Settings.context), "tokens"), width = 0, weight = 1f, start = 6)
             stats.add(main.stat("Files", if (files >= 1000) "1000+" else "$files", "workspace"), width = 0, weight = 1f, start = 6)
             add(stats, top = 14)
-            Ai.problem(Settings.backend)?.let { add(main.label(it, 13f, tone.muted), top = 12) }
+            Ai.problem(Settings.backend)?.let {
+                add(main.label(it, 13f, tone.muted), top = 12)
+                val row = main.row()
+                row.add(main.button("Free on phone", true) { main.open(3) }, width = 0, weight = 1f)
+                row.add(main.button("Free online") { if (!api) Settings.provider = Provider.OPENROUTER; main.open(4) }, width = 0, weight = 1f, start = 8)
+                add(row, top = 12)
+            }
         }, top = 14)
         list.add(main.panel("Quick start") {
             listOf("Build a simple calculator web page", "Explain what an API is in simple words", "Plan how I can learn programming").forEachIndexed { i, text ->

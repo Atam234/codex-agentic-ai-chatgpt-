@@ -92,7 +92,8 @@ object Native {
 
 class AiException(message: String) : Exception(message)
 
-class ToolCall(val id: String, val name: String, val arguments: String)
+/** [extra] is data of the provider that must be sent back with the call, such as Gemini's thought signature. */
+class ToolCall(val id: String, val name: String, val arguments: String, val extra: JSONObject? = null)
 class Reply(val text: String, val tools: List<ToolCall>, val finish: String, val tokens: Long, val prompt: Long)
 
 /** Talks to the OpenAI API or to the local model through the openai-go bridge. */
@@ -112,13 +113,21 @@ object Ai {
         backend == Backend.LOCAL && Engine.state != Engine.State.READY ->
             if (Engine.state == Engine.State.STARTING) "Local AI is still loading. Please wait."
             else "Local AI is not running. Open the Models tab and start a model."
-        backend == Backend.API && Settings.apiKey.isEmpty() && Settings.baseUrl.isEmpty() ->
-            "No API key yet. Add one in the Setup tab."
+        backend == Backend.API -> linkProblem() ?: if (Settings.model.isEmpty() && Settings.provider != Provider.CUSTOM) "No AI model chosen yet. Pick one in the Setup tab." else null
         else -> null
     }
 
+    private fun linkProblem() = when {
+        Settings.provider == Provider.CUSTOM -> if (Settings.baseUrl.isEmpty()) "No server address yet. Add one in the Setup tab." else null
+        Settings.apiKey.isEmpty() -> "No API key for ${Settings.provider.title} yet. Add one in the Setup tab."
+        else -> null
+    }
+
+    /** Images, speech and transcription exist only at OpenAI and at servers that copy all of its API. */
+    fun mediaProblem() = if (Settings.provider.media) problem(Backend.API) else "${Settings.provider.title} has no images or audio here. Switch to OpenAI in the Setup tab."
+
     private fun request(backend: Backend, request: JSONObject, cancel: Cancel, onEvent: (JSONObject) -> Unit): JSONObject {
-        problem(backend)?.let { throw AiException(it) }
+        (if (request.getString("op") == "models" && backend == Backend.API) linkProblem() else problem(backend))?.let { throw AiException(it) }
         val process = Native.builder(listOf(Native.BRIDGE), App.app.cacheDir, connection(backend)).start()
         cancel.attach(process)
         KeepAliveService.hold("request")
@@ -153,7 +162,7 @@ object Ai {
         backend: Backend, messages: JSONArray, tools: JSONArray?, cancel: Cancel,
         onThink: (String) -> Unit = {}, onText: (String) -> Unit = {}, maxTokens: Int = 0,
     ): Reply {
-        val body = JSONObject().put("messages", messages)
+        val body = JSONObject().put("messages", signed(messages, backend))
             .put("model", if (backend == Backend.LOCAL) "local" else Settings.model)
             .put("stream_options", JSONObject().put("include_usage", true))
         if (backend == Backend.LOCAL) body.put("max_tokens", if (maxTokens > 0) maxTokens else Settings.context / 3).put("temperature", 0.6)
@@ -164,16 +173,34 @@ object Ai {
             when (event.getString("t")) {
                 "delta" -> event.getString("v").let { text.append(it); onText(it) }
                 "think" -> onThink(event.getString("v"))
-                "tool" -> calls += ToolCall(event.getString("id"), event.optString("name"), event.optString("v"))
+                "tool" -> calls += ToolCall(event.getString("id"), event.optString("name"), event.optString("v"), event.optJSONObject("extra"))
             }
         }
         Ops.log("REPLY RECEIVED", "${if (backend == Backend.LOCAL) "Local AI" else Settings.model}, ${done.optLong("tokens")} tokens.")
         return Reply(text.toString(), calls, done.optString("v"), done.optLong("tokens"), done.optLong("prompt"))
     }
 
+    /**
+     * Gemini wants its signature on the first call of a message. A chat that began with another AI has none, for which
+     * Google defines the placeholder below. Other servers may reject the field, so they do not get it.
+     */
+    fun signed(messages: JSONArray, backend: Backend): JSONArray {
+        val gemini = backend == Backend.API && Settings.provider == Provider.GEMINI
+        val copy = JSONArray(messages.toString())
+        for (i in 0 until copy.length()) {
+            val calls = copy.getJSONObject(i).optJSONArray("tool_calls") ?: continue
+            for (j in 0 until calls.length()) calls.getJSONObject(j).let {
+                if (!gemini) it.remove("extra_content")
+                else if (j == 0 && !it.has("extra_content"))
+                    it.put("extra_content", JSONObject().put("google", JSONObject().put("thought_signature", "skip_thought_signature_validator")))
+            }
+        }
+        return copy
+    }
+
     fun models(backend: Backend): List<String> {
         val list = request(backend, JSONObject().put("op", "models"), Cancel()) {}.optJSONArray("list") ?: JSONArray()
-        return List(list.length()) { list.getString(it) }.sorted()
+        return Provider.sort(List(list.length()) { list.getString(it).removePrefix("models/") }) // Gemini adds the prefix
     }
 
     fun image(prompt: String, size: String, out: File, cancel: Cancel) {

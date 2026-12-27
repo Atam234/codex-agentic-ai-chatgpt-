@@ -18,6 +18,10 @@ object Models {
         ModelInfo("Qwen2.5 0.5B", "Fastest. Start here.", "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 491400032),
         ModelInfo("Qwen2.5 Coder 0.5B", "Fast, tuned for code.", "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF", "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf", 491400064),
         ModelInfo("Qwen3.5 0.8B", "Newer, slightly slower.", "unsloth/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_K_M.gguf", 532517120),
+        ModelInfo("SmolLM2 360M", "Smallest and quickest. Simple English only, no Agent.", "bartowski/SmolLM2-360M-Instruct-GGUF", "SmolLM2-360M-Instruct-Q4_K_M.gguf", 270590880),
+        ModelInfo("Gemma 3 1B (Google)", "Best here for Filipino. Chat only, no Agent.", "unsloth/gemma-3-1b-it-GGUF", "gemma-3-1b-it-Q4_K_M.gguf", 806058272),
+        ModelInfo("Llama 3.2 1B (Meta)", "Good English chat, works with the Agent.", "bartowski/Llama-3.2-1B-Instruct-GGUF", "Llama-3.2-1B-Instruct-Q4_K_M.gguf", 807694464),
+        ModelInfo("LFM2.5 1.2B (Liquid AI)", "Good English chat, works with the Agent.", "LiquidAI/LFM2.5-1.2B-Instruct-GGUF", "LFM2.5-1.2B-Instruct-Q4_K_M.gguf", 730895168),
         ModelInfo("Qwen2.5 1.5B", "Smarter but slow. Close other apps first.", "Qwen/Qwen2.5-1.5B-Instruct-GGUF", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1117320736),
         ModelInfo("Qwen2.5 Coder 1.5B", "Best for code here, slow.", "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", 1117320768),
     )
