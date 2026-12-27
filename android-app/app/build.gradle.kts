@@ -13,8 +13,8 @@ android {
         applicationId = "dev.codexmobile"
         minSdk = 28
         targetSdk = 33
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
     }
     signingConfigs {
         if (keystore != null) create("release") {

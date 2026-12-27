@@ -8,12 +8,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -61,7 +63,7 @@ func run(ctx context.Context, in io.Reader, out emitter) error {
 	if err := checkBaseURL(base); err != nil {
 		return err
 	}
-	opts := []option.RequestOption{option.WithMaxRetries(2)}
+	opts := []option.RequestOption{option.WithMaxRetries(2), option.WithMiddleware(plainErrors)}
 	if os.Getenv("OPENAI_API_KEY") == "" {
 		opts = append(opts, option.WithHeaderDel("authorization")) // LAN servers without auth
 	}
@@ -94,6 +96,31 @@ func run(ctx context.Context, in io.Reader, out emitter) error {
 		return transcribe(ctx, client, req, out)
 	}
 	return fmt.Errorf("unknown op %q", req.Op)
+}
+
+// plainErrors rewrites error replies to the shape OpenAI uses, which is the only one openai-go reads.
+// Hugging Face sends {"error":"text"} and Gemini sends a list with one error.
+func plainErrors(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	res, err := next(r)
+	if err != nil || res.StatusCode < 400 {
+		return res, err
+	}
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	res.Body.Close()
+	var list []json.RawMessage
+	if json.Unmarshal(body, &list) == nil && len(list) > 0 {
+		body = list[0]
+	}
+	var text struct{ Error, Message string }
+	if json.Unmarshal(body, &text) == nil && text.Error+text.Message != "" {
+		if text.Error == "" {
+			text.Error = text.Message
+		}
+		body, _ = json.Marshal(map[string]any{"error": map[string]string{"message": text.Error}})
+	}
+	res.Body = io.NopCloser(bytes.NewReader(body))
+	res.ContentLength = int64(len(body))
+	return res, nil
 }
 
 // checkBaseURL refuses to send an API key in clear text over the internet.

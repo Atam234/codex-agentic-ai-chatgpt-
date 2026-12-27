@@ -105,6 +105,19 @@ func TestAPIErrorIsReadable(t *testing.T) {
 	}
 }
 
+func TestErrorsOfOtherProvidersAreReadable(t *testing.T) {
+	for _, body := range []string{`{"error":"Out of credits"}`, `[{"error":{"code":429,"message":"Out of credits"}}]`, `{"message":"Out of credits"}`} {
+		_, err := call(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(402)
+			io.WriteString(w, body)
+		}, chatReq)
+		if err == nil || describe(err) != "HTTP 402: Out of credits" {
+			t.Errorf("%s: got %v", body, err)
+		}
+	}
+}
+
 func TestModelsImageSpeechTranscribe(t *testing.T) {
 	dir := t.TempDir()
 	audio := filepath.Join(dir, "in.m4a")
