@@ -55,7 +55,7 @@ func TestChatStreamsTextAndTools(t *testing.T) {
 		`{"choices":[{"index":0,"delta":{"content":"Kumusta"}}]}`,
 		`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}`,
 		`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\":\"a\"}"}}]},"finish_reason":"tool_calls"}]}`,
-		`{"choices":[],"usage":{"completion_tokens":7}}`)
+		`{"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":7}}`)
 	events, err := call(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-key" || r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("bad request: %s %v", r.URL.Path, r.Header)
@@ -70,7 +70,7 @@ func TestChatStreamsTextAndTools(t *testing.T) {
 		t.Fatalf("messages not forwarded: %v", sent)
 	}
 	got, _ := json.Marshal(events)
-	want := `[{"t":"think","v":"hmm"},{"t":"delta","v":"Kumusta"},{"t":"tool","v":"{\"path\":\"a\"}","id":"c1","name":"read_file"},{"t":"done","v":"tool_calls","tokens":7}]`
+	want := `[{"t":"think","v":"hmm"},{"t":"delta","v":"Kumusta"},{"t":"tool","v":"{\"path\":\"a\"}","id":"c1","name":"read_file"},{"t":"done","v":"tool_calls","tokens":7,"prompt":9}]`
 	if string(got) != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

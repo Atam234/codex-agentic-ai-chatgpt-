@@ -39,8 +39,10 @@ class Workspace(root: File) {
         if (!file.isFile) throw IOException("No such file: $path")
         if (!isText(file)) throw IOException("Binary file: $path")
         val out = StringBuilder()
+        var count = 0
         file.useLines { lines ->
             for ((i, line) in lines.withIndex()) {
+                count = i + 1
                 if (i + 1 < firstLine) continue
                 if (out.length + line.length > limit) {
                     val cut = out.isEmpty() // a single line longer than the limit
@@ -51,6 +53,7 @@ class Workspace(root: File) {
                 out.append("${i + 1}| ").append(line).append('\n')
             }
         }
+        if (out.isEmpty()) return if (count == 0) "(empty file)" else "(no line $firstLine; the file has $count lines, read it with first_line=1)"
         return out.toString()
     }
 

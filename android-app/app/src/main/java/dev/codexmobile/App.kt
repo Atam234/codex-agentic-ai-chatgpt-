@@ -82,6 +82,14 @@ object Settings {
     var context: Int
         get() = prefs.getInt("context", 2048)
         set(v) = prefs.edit().putInt("context", v.coerceIn(1024, 8192)).apply()
+    /** Tokens of history the API may see. Lower costs less and suits small self-hosted servers. */
+    var apiWindow: Int
+        get() = prefs.getInt("api_window", 128_000)
+        set(v) = prefs.edit().putInt("api_window", v.coerceIn(4096, 1_000_000)).apply()
+    /** Let the local model write summaries itself: better text, but minutes of work on a slow phone. */
+    var aiMemory: Boolean
+        get() = prefs.getBoolean("ai_memory", false)
+        set(v) = prefs.edit().putBoolean("ai_memory", v).apply()
     var threads: Int
         get() = prefs.getInt("threads", 4)
         set(v) = prefs.edit().putInt("threads", v.coerceIn(1, 8)).apply()

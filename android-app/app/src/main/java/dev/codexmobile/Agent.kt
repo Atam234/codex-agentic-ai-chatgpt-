@@ -108,24 +108,13 @@ object Agent {
         .replace("{{REVIEW_COLLECTION_GUIDANCE}}", "Read the files with the tools before you judge them.")
         .replace("{{REVIEW_INPUT}}", "Use the tools to read the workspace.")
 
-    /**
-     * Drops the oldest turns so the request fits. A turn starts at a user message;
-     * cutting only there never separates a tool result from its call.
-     */
-    fun trim(messages: List<JSONObject>, budget: Int): List<JSONObject> {
-        var start = 0
-        fun size(from: Int) = messages.drop(from).sumOf { it.toString().length }
-        while (size(start) > budget) {
-            val next = (start + 1 until messages.size).firstOrNull { messages[it].getString("role") == "user" } ?: break
-            start = next
-        }
-        return messages.drop(start)
-    }
-
     interface Listener {
         fun onThink(text: String)
         fun onText(text: String)
         fun onMessage(message: JSONObject)
+        /** Older messages are being folded into the memory. */
+        fun onCompact() {}
+        fun onMemory(memory: Memory) {}
         /** Blocks until the user answers. */
         fun approve(title: String, detail: String): Boolean
     }
@@ -133,17 +122,29 @@ object Agent {
     /** Runs the model and its tools until it answers. New messages are added to [history] and reported. */
     fun run(
         history: MutableList<JSONObject>, backend: Backend, mode: Mode, task: Task?, skill: Skill?,
-        workspace: Workspace, cancel: Cancel, listener: Listener,
+        workspace: Workspace, cancel: Cancel, listener: Listener, start: Memory = Memory(),
     ) {
-        val system = JSONObject().put("role", "system").put("content", systemPrompt(backend, mode, task, skill))
+        val system = systemPrompt(backend, mode, task, skill)
         val tools = tools(backend, mode, task, skill)
-        // About 3 characters per token, with a third of the context kept for the answer.
-        val budget = if (backend == Backend.LOCAL)
-            (Settings.context * 2 - system.toString().length - tools.toString().length).coerceAtLeast(600) else 400_000
+        var memory = start
+        fun ask(retries: Int): Reply {
+            val request = ContextWindow.prepare(system, tools, history, memory, backend, cancel, listener::onCompact)
+            if (request.memory != memory) {
+                memory = request.memory
+                listener.onMemory(memory)
+            }
+            val reply = try {
+                Ai.chat(backend, JSONArray(request.messages), tools, cancel, listener::onThink, listener::onText)
+            } catch (e: AiException) {
+                if (retries == 0 || cancel.cancelled || !OVERFLOW.containsMatchIn(e.message ?: "")) throw e
+                ContextWindow.tooLong(backend, request.messages, tools)
+                return ask(retries - 1)
+            }
+            ContextWindow.learn(backend, request.messages, tools, reply.prompt)
+            return reply
+        }
         repeat(if (backend == Backend.LOCAL) 8 else 40) {
-            val messages = JSONArray().put(system)
-            trim(history, budget).forEach { messages.put(it) }
-            val reply = Ai.chat(backend, messages, tools, cancel, listener::onThink, listener::onText)
+            val reply = ask(3)
             val message = JSONObject().put("role", "assistant")
             if (reply.text.isNotEmpty() || reply.tools.isEmpty()) message.put("content", reply.text)
             if (reply.tools.isNotEmpty()) message.put("tool_calls", JSONArray(reply.tools.map {
@@ -204,6 +205,8 @@ object Agent {
         "Error: ${e.message}"
     }
 
+    /** How servers say that a request is longer than the context. */
+    private val OVERFLOW = Regex("context[_ ]length|exceeds? the (available )?context|maximum context|context window|prompt is too long", RegexOption.IGNORE_CASE)
     private const val DENIED = "The user declined this action. Ask what they want instead."
 
     fun findFile(query: String, workspace: Workspace, cancel: Cancel): String =
@@ -231,9 +234,10 @@ object Agent {
 class Conversation(val file: File) {
     val messages = mutableListOf<JSONObject>()
     var title = ""
+    var memory = Memory()
 
     fun save() {
-        val json = JSONObject().put("title", title).put("messages", JSONArray(messages.toList()))
+        val json = JSONObject().put("title", title).put("memory", memory.text).put("covered", memory.covered).put("messages", JSONArray(messages.toList()))
         val temp = File(file.path + ".tmp")
         temp.writeText(json.toString())
         temp.renameTo(file)
@@ -244,11 +248,20 @@ class Conversation(val file: File) {
         fun create() = Conversation(File(dir, "${System.currentTimeMillis()}.json"))
         fun files() = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.lastModified() }
 
+        /** Every saved chat that mentions [query], with the passage that does. */
+        fun search(query: String): List<Pair<Conversation, String>> = files().mapNotNull { file ->
+            val chat = runCatching { load(file) }.getOrNull() ?: return@mapNotNull null
+            val texts = chat.messages.asSequence().map { it.optString("content") } + chat.memory.text
+            texts.firstNotNullOfOrNull { ContextWindow.excerpt(it, listOf(query), 160) }?.let { chat to it }
+                ?: if (chat.title.contains(query, true)) chat to "" else null
+        }
+
         fun load(file: File) = Conversation(file).apply {
             val json = JSONObject(file.readText())
             title = json.optString("title")
             val list = json.getJSONArray("messages")
             for (i in 0 until list.length()) messages += list.getJSONObject(i)
+            memory = Memory(json.optString("memory"), json.optInt("covered").coerceIn(0, messages.size))
         }
     }
 }

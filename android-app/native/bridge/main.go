@@ -35,6 +35,7 @@ type event struct {
 	ID     string   `json:"id,omitempty"`
 	Name   string   `json:"name,omitempty"`
 	Tokens int64    `json:"tokens,omitempty"`
+	Prompt int64    `json:"prompt,omitempty"`
 	List   []string `json:"list,omitempty"`
 }
 
@@ -118,14 +119,14 @@ func chat(ctx context.Context, client openai.Client, req request, out emitter) e
 	type call struct{ id, name, args string }
 	var calls []call
 	var finish string
-	var tokens int64
+	var tokens, prompt int64
 
 	stream := client.Chat.Completions.NewStreaming(ctx, params)
 	defer stream.Close()
 	for stream.Next() {
 		chunk := stream.Current()
 		if chunk.Usage.CompletionTokens > 0 {
-			tokens = chunk.Usage.CompletionTokens
+			tokens, prompt = chunk.Usage.CompletionTokens, chunk.Usage.PromptTokens
 		}
 		if len(chunk.Choices) == 0 {
 			continue
@@ -168,7 +169,7 @@ func chat(ctx context.Context, client openai.Client, req request, out emitter) e
 		}
 		out.send(event{Type: "tool", ID: c.id, Name: c.name, Value: c.args})
 	}
-	out.send(event{Type: "done", Value: finish, Tokens: tokens})
+	out.send(event{Type: "done", Value: finish, Tokens: tokens, Prompt: prompt})
 	return nil
 }
 

@@ -93,7 +93,7 @@ object Native {
 class AiException(message: String) : Exception(message)
 
 class ToolCall(val id: String, val name: String, val arguments: String)
-class Reply(val text: String, val tools: List<ToolCall>, val finish: String, val tokens: Long)
+class Reply(val text: String, val tools: List<ToolCall>, val finish: String, val tokens: Long, val prompt: Long)
 
 /** Talks to the OpenAI API or to the local model through the openai-go bridge. */
 object Ai {
@@ -151,12 +151,12 @@ object Ai {
 
     fun chat(
         backend: Backend, messages: JSONArray, tools: JSONArray?, cancel: Cancel,
-        onThink: (String) -> Unit = {}, onText: (String) -> Unit = {},
+        onThink: (String) -> Unit = {}, onText: (String) -> Unit = {}, maxTokens: Int = 0,
     ): Reply {
         val body = JSONObject().put("messages", messages)
             .put("model", if (backend == Backend.LOCAL) "local" else Settings.model)
             .put("stream_options", JSONObject().put("include_usage", true))
-        if (backend == Backend.LOCAL) body.put("max_tokens", Settings.context / 3).put("temperature", 0.6)
+        if (backend == Backend.LOCAL) body.put("max_tokens", if (maxTokens > 0) maxTokens else Settings.context / 3).put("temperature", 0.6)
         if (tools != null && tools.length() > 0) body.put("tools", tools)
         val text = StringBuilder()
         val calls = mutableListOf<ToolCall>()
@@ -168,7 +168,7 @@ object Ai {
             }
         }
         Ops.log("REPLY RECEIVED", "${if (backend == Backend.LOCAL) "Local AI" else Settings.model}, ${done.optLong("tokens")} tokens.")
-        return Reply(text.toString(), calls, done.optString("v"), done.optLong("tokens"))
+        return Reply(text.toString(), calls, done.optString("v"), done.optLong("tokens"), done.optLong("prompt"))
     }
 
     fun models(backend: Backend): List<String> {

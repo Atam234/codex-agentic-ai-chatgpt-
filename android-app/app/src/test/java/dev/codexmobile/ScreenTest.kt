@@ -59,6 +59,10 @@ class ScreenTest {
         ChatSession.open(chat)
         val shown = shoot(main, "chat$suffix").map { it.text.toString() }
         assertTrue(shown.any { it.contains("• Works") })
+        ChatSession.conversation.memory = Memory("User: Add a button to index.html\nFiles: read_file index.html", 1)
+        main.open(0)
+        assertTrue(shoot(main, "chat-summary$suffix").any { it.text.toString() == "ABOVE: SUMMARIZED FOR THE AI" })
+        main.show(ContextScreen(main)); shoot(main, "context$suffix")
         main.open(1); shoot(main, "tasks$suffix")
         main.open(2); shoot(main, "files$suffix")
         main.open(4); shoot(main, "settings$suffix")

@@ -56,6 +56,7 @@ object Engine {
         stop()
         model = file
         Settings.localModel = file.name
+        ContextWindow.reset()
         port = ServerSocket(0).use { it.localPort }
         key = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         synchronized(log) { log.clear() }

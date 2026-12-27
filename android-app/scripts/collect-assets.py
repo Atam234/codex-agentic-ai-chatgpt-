@@ -18,7 +18,6 @@ CLI = ROOT / f"openai-cli{SUFFIX}"
 PROMPTS = {
     "codex.md": CODEX / "codex-rs/core/gpt_5_codex_prompt.md",
     "review.md": CODEX / "codex-rs/prompts/templates/review/rubric.md",
-    "compact.md": CODEX / "codex-rs/prompts/templates/compact/prompt.md",
     "adversarial.md": PLUGIN / "plugins/codex/prompts/adversarial-review.md",
     "security.md": SECURITY / "references/core-scan.md",
     "severity.md": SECURITY / "references/default-severity-rubric.md",
@@ -76,6 +75,8 @@ def main(out):
         (out / name).mkdir(parents=True)
     for name, path in PROMPTS.items():
         shutil.copyfile(path, out / "prompts" / name)
+    for path in sorted((CODEX / "android-app/prompts").glob("*.md")):
+        shutil.copyfile(path, out / "prompts" / path.name)
     for name, repo in LICENSES.items():
         text = (repo / "LICENSE").read_text()
         if (repo / "NOTICE").exists():

@@ -35,6 +35,10 @@ object ChatSession {
     var thinking = false
         private set
 
+    /** What is happening before the answer starts, when it is not plain waiting. */
+    var status = ""
+        private set
+
     val running get() = cancel != null
 
     fun open(next: Conversation) {
@@ -52,39 +56,61 @@ object ChatSession {
         chat.messages += JSONObject().put("role", "user").put("content", text)
         chat.save()
         launch { token ->
-            Agent.run(work(chat), Settings.backend, mode, task, skill, Workspace(App.workspace), token, listener(chat, token))
+            Agent.run(work(chat), Settings.backend, mode, task, skill, Workspace(App.workspace), token, listener(chat, token), chat.memory)
         }
     }
 
-    /** Replaces the conversation with a summary, using Codex's compaction prompt. */
+    /** Folds older messages into the memory now. The messages stay on the phone. */
     fun compact() {
         val chat = conversation
-        if (running || chat.messages.size < 2) return
+        if (running) return
         launch { token ->
-            val backend = Settings.backend
-            val budget = if (backend == Backend.LOCAL) Settings.context * 2 - 1500 else 400_000
-            val list = org.json.JSONArray()
-            Agent.trim(chat.messages.toList(), budget).forEach { list.put(it) }
-            list.put(JSONObject().put("role", "user").put("content", App.asset("prompts/compact.md")))
-            val reply = Ai.chat(backend, list, null, token, {}, { App.ui.post { stream.append(it); view?.streamChanged() } })
-            if (reply.text.isBlank()) throw AiException("The model returned no summary.")
-            onUi {
-                chat.messages.clear()
-                chat.messages += JSONObject().put("role", "user").put("content", "Summary of the earlier conversation:\n\n${reply.text}")
-                chat.messages += JSONObject().put("role", "assistant").put("content", "Understood. We can continue from here.")
-                stream.clear()
-                view?.messagesChanged()
-            }
+            compacting()
+            val next = ContextWindow.compact(chat.messages.toList(), chat.memory, Settings.backend, token)
+                ?: throw AiException("Nothing to compact yet.")
+            Ops.log("HISTORY COMPACTED", "${next.covered} of ${chat.messages.size} messages are now a summary.")
+            onUi { chat.memory = next }
         }
+    }
+
+    /** Writes a handoff file and continues from it in a new chat. */
+    fun handOff(onDone: (String) -> Unit) {
+        val chat = conversation
+        if (running) return
+        var next: Conversation? = null
+        var name = ""
+        launch({
+            next?.let { open(it); onDone(name) }
+        }) { token ->
+            compacting()
+            val workspace = Workspace(App.workspace)
+            val text = ContextWindow.pill(chat, workspace, Settings.backend, token)
+            val slug = chat.title.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_').take(30).ifEmpty { "CHAT" }.uppercase()
+            val file = generateSequence(1) { it + 1 }.map { workspace.resolve(slug + (if (it == 1) "" else "_$it") + "_HANDOFF_PILL.md") }.first { !it.exists() }
+            file.writeText(text)
+            Ops.log("HANDOFF WRITTEN", file.name)
+            name = file.name
+            next = fromPill(text)
+        }
+    }
+
+    fun fromPill(text: String) = Conversation.create().apply {
+        title = text.lineSequence().firstOrNull { it.startsWith("# ") }?.drop(2)?.substringBefore(": Handoff Pill")?.take(60) ?: "Handoff"
+        // Read as notes by the model; a file cannot approve actions, the user still does.
+        memory = Memory(ContextWindow.redact(text.take(200_000)))
+        save()
     }
 
     private fun work(chat: Conversation) = chat.messages.toMutableList()
 
-    private fun launch(job: (Cancel) -> Unit) {
+    private fun compacting() = App.ui.post { status = "Compacting older messages…"; view?.streamChanged() }
+
+    private fun launch(onDone: () -> Unit = {}, job: (Cancel) -> Unit) {
         val token = Cancel()
         val chat = conversation
         cancel = token
         error = ""
+        status = ""
         stream.clear()
         view?.messagesChanged()
         view?.runningChanged()
@@ -104,9 +130,11 @@ object ChatSession {
                 error = problem
                 cancel = null
                 thinking = false
+                status = ""
                 chat.save()
                 view?.messagesChanged()
                 view?.runningChanged()
+                if (problem.isEmpty()) onDone()
             }
         }
     }
@@ -132,6 +160,15 @@ object ChatSession {
 
         override fun onText(text: String) {
             App.ui.post { thinking = false; stream.append(text); view?.streamChanged() }
+        }
+
+        override fun onCompact() { compacting() }
+
+        override fun onMemory(memory: Memory) = onUi {
+            chat.memory = memory
+            status = ""
+            chat.save()
+            view?.messagesChanged()
         }
 
         override fun onMessage(message: JSONObject) = onUi {

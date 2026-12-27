@@ -15,6 +15,7 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
     override val view: LinearLayout = main.column()
     private val chips = main.row()
     private val skillRow = main.column().apply { setPadding(main.dp(10), 0, main.dp(10), 0) }
+    private val gauge = main.column().apply { setPadding(main.dp(10), main.dp(4), main.dp(10), main.dp(4)) }
     private val list = main.column(12)
     private val scroll = ScrollView(main).apply { addView(list) }
     private val streaming = main.label("").apply { setTextIsSelectable(false) }
@@ -32,6 +33,7 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
         chips.setPadding(main.dp(10), main.dp(8), main.dp(10), main.dp(4))
         view.add(chips)
         view.add(skillRow)
+        view.add(gauge)
         view.add(scroll, height = 0, weight = 1f)
         val bottom = main.row().apply {
             setPadding(main.dp(10), main.dp(8), main.dp(10), main.dp(8))
@@ -59,7 +61,7 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
             Settings.backend = backend
             drawChips()
             main.refreshStatus()
-            if (ChatSession.conversation.messages.isEmpty()) messagesChanged()
+            messagesChanged()
         }
         val local = Settings.backend == Backend.LOCAL
         val agent = ChatSession.mode == Mode.AGENT
@@ -68,10 +70,11 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
         chips.add(main.toggle(if (agent) "Agent on" else "Agent off", agent) {
             ChatSession.mode = if (agent) Mode.CHAT else Mode.AGENT
             drawChips()
+            drawGauge()
         }, width = 0, weight = 1.35f, start = 5)
         chips.add(main.button("Menu") { menu() }, width = 0, weight = 1.05f, start = 5)
         ChatSession.skill?.let { skill ->
-            skillRow.add(main.toggle("Skill: ${skill.name}  ×", true) { ChatSession.skill = null; drawChips() }, top = 4)
+            skillRow.add(main.toggle("Skill: ${skill.name}  ×", true) { ChatSession.skill = null; drawChips(); drawGauge() }, top = 4)
         }
     }
 
@@ -84,9 +87,12 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
     }
 
     private fun menu() {
-        val items = listOf("New conversation", "Past conversations", "Choose a skill", "Compact conversation", "Delete this conversation")
+        val items = listOf(
+            "New conversation", "Past conversations", "Search history", "Context window", "Hand off to a new chat", "Load a handoff file",
+            "Choose a skill", "Delete this conversation",
+        )
         main.choose("Menu", items) { pick ->
-            if (ChatSession.running && pick != 2) return@choose main.toast("Stop the running reply first.")
+            if (ChatSession.running && pick != 6) return@choose main.toast("Stop the running reply first.")
             when (pick) {
                 0 -> ChatSession.open(Conversation.create())
                 1 -> {
@@ -94,9 +100,12 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
                     if (chats.isEmpty()) main.toast("No saved conversations yet") else
                         main.choose("Conversations", chats.map { it.title }) { ChatSession.open(chats[it]) }
                 }
-                2 -> main.show(SkillsScreen(main))
-                3 -> Ai.problem(Settings.backend)?.let { main.toast(it) } ?: ChatSession.compact()
-                4 -> main.confirm("Delete conversation?", ChatSession.conversation.title, "Delete") {
+                2 -> searchHistory(main)
+                3 -> main.show(ContextScreen(main))
+                4 -> handOff(main)
+                5 -> loadPill(main)
+                6 -> main.show(SkillsScreen(main))
+                7 -> main.confirm("Delete conversation?", ChatSession.conversation.title, "Delete") {
                     ChatSession.conversation.file.delete()
                     ChatSession.open(Conversation.create())
                 }
@@ -191,6 +200,7 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
         val follow = scroll.scrollY + scroll.height >= list.height - main.dp(80)
         streaming.text = when {
             ChatSession.stream.isNotEmpty() -> ChatSession.stream
+            ChatSession.status.isNotEmpty() -> ChatSession.status
             ChatSession.thinking -> "Thinking…"
             Settings.backend == Backend.LOCAL -> "Reading the prompt… This takes longer on Local AI."
             else -> "Waiting for the reply…"
@@ -201,8 +211,17 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
     override fun messagesChanged() {
         list.removeAllViews()
         val messages = ChatSession.conversation.messages
-        if (messages.isEmpty()) empty()
-        messages.takeLast(80).forEach(::draw)
+        val memory = ChatSession.conversation.memory
+        drawGauge()
+        if (messages.isEmpty() && memory.text.isEmpty()) empty()
+        if (memory.covered == 0 && memory.text.isNotEmpty()) boundary("Handoff notes loaded")
+        val from = maxOf(0, messages.size - 80)
+        if (memory.covered in 1..from) boundary("${memory.covered} older messages summarized")
+        for (i in from until messages.size) {
+            if (memory.covered > from && i == memory.covered) boundary("Above: summarized for the AI")
+            draw(messages[i])
+        }
+        if (memory.covered > from && memory.covered == messages.size) boundary("Above: summarized for the AI")
         if (ChatSession.running && ChatSession.approval == null) {
             list.add(streaming, top = 12)
             drawStream()
@@ -210,6 +229,22 @@ class ChatScreen(main: MainActivity) : Screen(main), ChatSession.View {
         ChatSession.approval?.let(::drawApproval)
         if (ChatSession.error.isNotEmpty()) list.add(main.label(ChatSession.error, 14f, tone.danger), top = 12)
         scroll.post { scroll.scrollTo(0, if (messages.isEmpty()) 0 else list.height) }
+    }
+
+    /** Marks where the messages the AI reads in full begin. */
+    private fun boundary(text: String) = list.add(main.row().apply {
+        add(main.rule(), width = 0, height = main.dp(1), weight = 1f)
+        add(main.label(text.uppercase(), 10f, tone.accent), width = WRAP, start = 8)
+        add(main.rule(), width = 0, height = main.dp(1), weight = 1f, start = 8)
+        minimumHeight = main.dp(48)
+        setOnClickListener { if (!ChatSession.running) main.show(ContextScreen(main)) }
+    }, top = 8)
+
+    private fun drawGauge() {
+        gauge.removeAllViews()
+        val usage = ContextScreen.usage()
+        gauge.add(main.meter("Context window", "%,d / %,d".format(usage.used, usage.limit), usage.used.toFloat() / usage.limit))
+        gauge.setOnClickListener { if (!ChatSession.running) main.show(ContextScreen(main)) }
     }
 
     private fun empty() {

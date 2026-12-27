@@ -10,7 +10,7 @@ import android.widget.ScrollView
 import java.io.File
 import java.io.IOException
 
-private fun MainActivity.page(kicker: String, title: String, build: LinearLayout.() -> Unit): ScrollView {
+fun MainActivity.page(kicker: String, title: String, build: LinearLayout.() -> Unit): ScrollView {
     val body = column(12)
     body.add(label(kicker.uppercase(), 11f, tone.muted), top = 4)
     body.add(headline(title), top = 2)
@@ -565,6 +565,7 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
     private val speech = main.input("Model", Settings.speechModel)
     private val transcribe = main.input("Model", Settings.transcribeModel)
     private val contextSize = main.input("2048", Settings.context.toString()).number()
+    private val window = main.input("2048", Settings.apiWindow.toString()).number()
     private val threads = main.input("4", Settings.threads.toString()).number()
 
     private fun android.widget.EditText.number() = apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER }
@@ -599,6 +600,19 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
             field("Speech model", speech)
             field("Transcription model", transcribe)
         }, top = 12)
+        add(main.panel("History", "context window") {
+            field("API history in tokens", window, "4096 to 1000000. Lower costs less. For Ollama, use its context size.")
+            add(main.label("SUMMARIES ON LOCAL AI", 11f, tone.muted), top = 14)
+            val row = main.row()
+            fun draw() {
+                row.removeAllViews()
+                row.add(main.toggle("Fast", !Settings.aiMemory) { Settings.aiMemory = false; draw() }, width = 0, weight = 1f)
+                row.add(main.toggle("By the AI", Settings.aiMemory) { Settings.aiMemory = true; draw() }, width = 0, weight = 1f, start = 6)
+            }
+            draw()
+            add(row, top = 5)
+            add(main.label("Fast keeps the key sentences at once. By the AI reads better but can take minutes on this phone. The API always writes its own.", 11f, tone.muted), top = 4)
+        }, top = 12)
         add(main.panel("Local engine", "applies on restart") {
             field("Context in tokens", contextSize, "1024 to 8192. Higher values use more RAM.")
             field("CPU threads", threads, "4 suits the Vivo Y12s. Try 8 to compare.")
@@ -616,9 +630,11 @@ class SettingsScreen(main: MainActivity) : Screen(main) {
         val apply = {
             Settings.baseUrl = newUrl
             Settings.model = model.text.toString()
+            ContextWindow.reset()
             Settings.imageModel = image.text.toString()
             Settings.speechModel = speech.text.toString()
             Settings.transcribeModel = transcribe.text.toString()
+            window.text.toString().toIntOrNull()?.let { Settings.apiWindow = it }
             contextSize.text.toString().toIntOrNull()?.let { Settings.context = it }
             threads.text.toString().toIntOrNull()?.let { Settings.threads = it }
         }

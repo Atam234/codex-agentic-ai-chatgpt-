@@ -20,11 +20,33 @@ Android app for AI chat, a coding agent and security review, using **Local AI** 
 
 The Agent asks before every file change and shell command. The look has three palettes (Amber, Ice, Moss), chosen in *Setup*.
 
+## Context window and history
+
+Every message stays saved on the phone. What the AI is sent is chosen per request in `ContextWindow.kt`, so a long chat keeps working:
+
+1. Tokens are estimated and corrected with the counts the server reports. A third of the local context (a fifth for the API) stays free for the answer.
+2. When the window is full, long old tool results and pasted texts are cut to their start and end.
+3. If that is not enough, the oldest messages are folded into a summary. The API writes it. Local AI keeps the key sentences without running the model (*Fast*), or writes it itself (*By the AI*, in *Setup*).
+4. Older messages that match the current question are quoted next to it.
+5. If a server still answers that the request is too long, it is retried at half the size.
+
+*Menu* in *Chat* has history search, manual compaction, and handoff: a `_HANDOFF_PILL.md` file that a new chat, or another AI app, can continue from.
+
+| Repository | Ported from it |
+| --- | --- |
+| `langchain-ai/langchain` | Approximate token count, cutoff search that keeps tool calls with their results, summary buffer, summary prompt |
+| `microsoft/LLMLingua` | Sentence selection under a token budget, BM25 ranking. Its perplexity model needs PyTorch, so word frequency in the chat takes its place |
+| `NirDiamant/Agent_Memory_Techniques` | Salience score (relevance, recency, importance), recall of evicted messages, short summary prompt |
+| `wilbeibi/catchup` | Head and tail clamp, excerpts, search across chats |
+| `Swarno1996/Handoff-pill` | Handoff file format, sections and rules |
+
+These are Kotlin rewrites of the algorithms, not copies of the Python and Go programs. Prompts are in `prompts/`, licences in `licenses/`.
+
 ## What comes from which repository
 
 | Repository | Used as |
 | --- | --- |
-| `codex` | `apply_patch` and file search, compiled for Android from `codex-rs` (`native/codex-tools`); agent, review and compact prompts |
+| `codex` | `apply_patch` and file search, compiled for Android from `codex-rs` (`native/codex-tools`); agent and review prompts |
 | `openai-go` | The API client for both backends (`native/bridge`) |
 | `openai-cli` | The whole CLI, compiled for Android |
 | `codex-security` | Security scan, threat model, severity rubric, and its skills |
